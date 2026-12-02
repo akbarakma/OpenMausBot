@@ -465,7 +465,7 @@ final class ThreadNavigationTests: XCTestCase {
         XCTAssertNil(bot.projected(forThread: "missing"))
     }
 
-    func testUnreadBadgeCountsVisibleSiblingThreadsOnceEachAndKeepsRoomCount() {
+    func testUnreadBadgeCountsEachBotOnceOrItsOpenAsksAndKeepsRoomCount() {
         var first = task("current")
         first.unread = true
         var second = task("second")
@@ -485,9 +485,11 @@ final class ThreadNavigationTests: XCTestCase {
             defaultResponder: GroupResponder(kind: "all"), bulletin: "", unread: true, createdAt: 1
         )]
 
-        XCTAssertEqual(state.unreadCount, 3)
-        state.rooms = []
         XCTAssertEqual(state.unreadCount, 2)
+        state.rooms = []
+        XCTAssertEqual(state.unreadCount, 1)
+        state.bots[0].tasks?[1].openAsks = 3
+        XCTAssertEqual(state.unreadCount, 3)
         state.bots[0].tasks = [execution]
         XCTAssertEqual(state.unreadCount, 0)
     }

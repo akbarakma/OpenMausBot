@@ -98,10 +98,10 @@ enum BubbleColor {
     static let mine = MausPalette.color("blue")
     static let mineText = Color.white
 
-    /// What a bot said. Near-black on dark, a soft grey on light.
+    /// What a bot said. Near-black on dark, white on the Light grey screen.
     static let theirs = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0.149, green: 0.149, blue: 0.161, alpha: 1)   // #262629
-            : UIColor(red: 0.914, green: 0.914, blue: 0.922, alpha: 1)   // #E9E9EB
+            : .white
     })
 }

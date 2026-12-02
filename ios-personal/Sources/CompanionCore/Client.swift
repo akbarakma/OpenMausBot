@@ -1251,6 +1251,18 @@ public struct CompanionClient: Sendable {
         return try await send(try makeRequest("GET", "/api/bots/\(botId)/activity", query: query), as: ActivityPage.self).rows
     }
 
+    /// Two bots' messages to each other, oldest first.
+    public func exchange(between a: String, and b: String) async throws -> [ExchangeLine] {
+        guard Self.validRouteID(a), Self.validRouteID(b) else { throw APIError.badURL }
+        return try await send(try makeRequest("GET", "/api/bots/\(a)/exchange/\(b)"), as: ExchangePage.self).lines
+    }
+
+    /// Stops a pending check-back before its time comes.
+    public func cancelCheckBack(id: String) async throws {
+        guard Self.validRouteID(id) else { throw APIError.badURL }
+        try await send(try makeRequest("POST", "/api/check-backs/\(id)/cancel"))
+    }
+
     // MARK: - Team memory
 
     /// The section's shared people, places, decisions and terms. The

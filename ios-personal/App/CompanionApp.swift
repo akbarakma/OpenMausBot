@@ -144,6 +144,7 @@ struct RootView: View {
             }
         }
         .background(ChatBackdrop.screenFill(stored: chatBackdropRaw, scheme: colorScheme).ignoresSafeArea())
+        .preferredColorScheme(ChatBackdrop.stored(chatBackdropRaw).colorScheme)
         .onValueChange(of: session.pairingInvite) { invite in
             guard invite != nil else { return }
             hasSeenWelcome = true

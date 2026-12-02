@@ -321,7 +321,11 @@ private struct BackgroundPickerView: View {
                         Haptics.selection()
                         selection = backdrop.rawValue
                     } label: {
-                        HStack {
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(backdrop.color)
+                                .frame(width: 26, height: 26)
+                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                             Text(verbatim: backdrop.title)
                                 .foregroundStyle(Color.primary)
                             Spacer()
@@ -335,6 +339,8 @@ private struct BackgroundPickerView: View {
                     }
                     .accessibilityAddTraits((ChatBackdrop(rawValue: selection) ?? .fallback) == backdrop ? .isSelected : [])
                 }
+            } footer: {
+                Text("Black and Dark grey are dark. Light grey is light, with white cards. The app uses your choice, not the iPhone's appearance setting.")
             }
             .cardRows()
         }

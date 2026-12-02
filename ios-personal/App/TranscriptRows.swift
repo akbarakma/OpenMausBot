@@ -26,6 +26,8 @@ enum TranscriptNavigation {
     case reply(Message, author: String)
     /// A reply's quote, opening the fold that holds the quoted message.
     case quote(messageId: String)
+    /// Two bots' exchange, or a side job or automation run, read-only over the chat.
+    case work(WorkSheet)
 }
 
 /// Where a row's taps go once they leave the row: ChatView's handlers, held
@@ -100,6 +102,12 @@ struct TranscriptActions: Equatable {
 
     @MainActor
     func openThread(_ ref: ThreadRef) { navigate(.thread(ref)) }
+
+    @MainActor
+    func openWork(_ sheet: WorkSheet) { navigate(.work(sheet)) }
+
+    @MainActor
+    func cancelCheckBack(_ line: CheckBackLine) async -> Bool { await session.cancelCheckBack(line) }
 
     @MainActor
     func reveal(messageId: String) { navigate(.reveal(messageId: messageId)) }
@@ -271,6 +279,12 @@ struct TranscriptRowView: View, Equatable {
     /// Where a routine card's Open run goes; nil, no button.
     let routineRun: ThreadRef?
     let quoted: Message?
+    /// A side job or two bots' exchange, drawn as one centered line.
+    let oneChat: OneChatDisplay?
+    /// Where an automation post's first line goes; nil, no tap.
+    let automationRun: ThreadRef?
+    /// The person wrote after this automation post, so its question is answered.
+    let answeredLater: Bool
     let context: TranscriptRowContext
     /// The message a search landed on, for the fold that holds it only.
     let revealedMessageId: String?
@@ -280,7 +294,8 @@ struct TranscriptRowView: View, Equatable {
         lhs.row == rhs.row && lhs.stamp == rhs.stamp && lhs.today == rhs.today
             && lhs.endsRun == rhs.endsRun && lhs.versions == rhs.versions
             && lhs.isPendingEdit == rhs.isPendingEdit && lhs.routineRun == rhs.routineRun
-            && lhs.quoted == rhs.quoted
+            && lhs.quoted == rhs.quoted && lhs.oneChat == rhs.oneChat
+            && lhs.automationRun == rhs.automationRun && lhs.answeredLater == rhs.answeredLater
             && lhs.context == rhs.context && lhs.revealedMessageId == rhs.revealedMessageId
             && lhs.actions == rhs.actions
     }
@@ -319,6 +334,7 @@ struct TranscriptRowView: View, Equatable {
             MessageRow(
                 message: message, versions: versions, endsRun: endsRun,
                 isPendingEdit: isPendingEdit, routineRun: routineRun, quoted: quoted,
+                oneChat: oneChat, automationRun: automationRun, answeredLater: answeredLater,
                 context: context, actions: actions
             )
         case let .activityRun(items):

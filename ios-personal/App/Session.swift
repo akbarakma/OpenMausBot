@@ -209,7 +209,7 @@ final class Session: ObservableObject {
         let arguments = ProcessInfo.processInfo.arguments
         if (arguments.contains("-store-preview") || arguments.contains("-computer-switcher-preview")),
            let url = Bundle.main.url(
-               forResource: arguments.contains("-images-preview") ? "ImagePreview" : arguments.contains("-approval-preview") ? "ApprovalPreview" : arguments.contains("-question-preview") ? "QuestionPreview" : arguments.contains("-chat-update-preview") ? "ChatUpdatePreview" : arguments.contains("-chat-presentation-preview") ? "ChatPresentationPreview" : arguments.contains("-roster-preview") ? "RosterPreview" : arguments.contains("-threads-preview") ? "ThreadPreview" : "StorePreview",
+               forResource: arguments.contains("-images-preview") ? "ImagePreview" : arguments.contains("-approval-preview") ? "ApprovalPreview" : arguments.contains("-question-preview") ? "QuestionPreview" : arguments.contains("-chat-update-preview") ? "ChatUpdatePreview" : arguments.contains("-chat-presentation-preview") ? "ChatPresentationPreview" : arguments.contains("-roster-preview") ? "RosterPreview" : arguments.contains("-threads-preview") ? "ThreadPreview" : arguments.contains("-one-chat-preview") ? "OneChatPreview" : "StorePreview",
                withExtension: "json"
            ),
            let data = try? Data(contentsOf: url),
@@ -245,6 +245,11 @@ final class Session: ObservableObject {
                 let config = URLSessionConfiguration.ephemeral
                 config.protocolClasses = [VoicePreviewProtocol.self]
                 client = CompanionClient(connection: preview, token: "voice-fixture-token", session: URLSession(configuration: config))
+            }
+            if arguments.contains("-one-chat-preview") {
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [OneChatPreviewProtocol.self]
+                client = CompanionClient(connection: preview, token: "one-chat-fixture-token", session: URLSession(configuration: config))
             }
             if arguments.contains("-memory-preview") {
                 let config = URLSessionConfiguration.ephemeral
@@ -2337,6 +2342,29 @@ final class Session: ObservableObject {
             guard !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return nil }
             actionError = error.localizedDescription
             return nil
+        }
+    }
+
+    /// The newest messages of a thread, without opening it; nil when it could not load.
+    func threadMessages(_ threadId: String) async -> [Message]? {
+        guard let client else { return nil }
+        return try? await client.messages(threadId: threadId, limit: 100).messages
+    }
+
+    /// Two bots' messages to each other; nil when it could not load.
+    func exchange(between a: String, and b: String) async -> [ExchangeLine]? {
+        guard let client else { return nil }
+        return try? await client.exchange(between: a, and: b)
+    }
+
+    /// Whether the computer took the cancel; the line itself updates through the stream.
+    func cancelCheckBack(_ line: CheckBackLine) async -> Bool {
+        guard let client else { return false }
+        do {
+            try await client.cancelCheckBack(id: line.id)
+            return true
+        } catch {
+            return false
         }
     }
 

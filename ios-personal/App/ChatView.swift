@@ -48,9 +48,9 @@ struct ChatView: View {
     @State private var showingProfile = false
     /// Threads lives in the bot's settings; the thread list opens once that
     /// sheet has gone, since one sheet cannot present while another closes.
-    @State private var openThreadsAfterProfile = false
     @State private var showCommandHUD = false
     @State private var shareFile: ShareFile?
+    @State private var shownWork: WorkSheet?
     @State private var showingPhotoPicker = false
     @State private var showingFileImporter = false
     @State private var selectedPhotos: [PhotosPickerItem] = []
@@ -216,7 +216,11 @@ struct ChatView: View {
         let key = TranscriptMemo.Key(threadId: threadId, busy: busy, detail: detail)
         if let reused = snapshotMemo.snapshot(for: key, messages: messages, all: all) { return reused }
         let live = liveNarration(messages, busy: busy, detail: detail)
-        let shown = live.hiddenIds.isEmpty ? messages : messages.filter { !live.hiddenIds.contains($0.id) }
+        let bots = session.state.bots
+        let shown = messages.filter { message in
+            !live.hiddenIds.contains(message.id)
+                && OneChatRow.of(message, threadId: threadId, bots: bots)?.isHidden != true
+        }
         let snapshot = TranscriptSnapshot(
             messages: messages,
             rows: transcriptRows(shown, detail: detail, foldsNarration: !current.isBot),
@@ -417,14 +421,15 @@ struct ChatView: View {
                 TaskManagerView(chat: current) { selectedThreadId = $0 }
             }
         }
-        .sheet(isPresented: $showingProfile, onDismiss: {
-            if openThreadsAfterProfile {
-                openThreadsAfterProfile = false
-                showingTasks = true
-            }
-        }) {
+        .sheet(isPresented: $showingProfile) {
             if case let .bot(bot) = current {
-                AgentProfileView(bot: bot, threadCount: bot.visibleTasks.count) { openThreadsAfterProfile = true }
+                AgentProfileView(bot: bot)
+            }
+        }
+        .sheet(item: $shownWork) { work in
+            switch work {
+            case let .exchange(a, b): ExchangeSheet(a: a, b: b)
+            case let .thread(ref): WorkThreadSheet(ref: ref)
             }
         }
         .sheet(item: $shareFile) { file in
@@ -548,7 +553,8 @@ struct ChatView: View {
             today: RosterDay.today,
             pendingEditId: session.state.pendingEdits[threadId]?.placeholderId,
             versions: snapshot.versions,
-            actions: actions
+            actions: actions,
+            bots: session.state.bots
         )
         // VStack, not LazyVStack. A lazy stack does not know how
         // tall it is until its rows have been built, so
@@ -630,6 +636,7 @@ struct ChatView: View {
         let pendingEditId: String?
         let versions: [String?: [Message]]
         let actions: TranscriptActions
+        let bots: [Bot]
     }
 
     /// The chat-wide values the rows draw from, read once per render
@@ -667,12 +674,25 @@ struct ChatView: View {
         var routineRun: ThreadRef?
         var revealed: String?
         var quoted: Message?
+        var oneChat: OneChatDisplay?
+        var automationRun: ThreadRef?
+        var answeredLater = false
         switch row {
         case let .message(message):
             if message.role == .user, message.kind == .text { versions = shared.versions[message.parentId] ?? [] }
             quoted = message.replyToId.flatMap(shared.actions.quoted)
             if message.kind == .routineRun, let card = message.routineRun {
                 routineRun = session.state.routineExecutionRef(for: card)
+            }
+            if message.kind == .activity, let line = OneChatRow.of(message, threadId: shared.context.threadId, bots: shared.bots) {
+                oneChat = OneChatDisplay(row: line, bots: shared.bots)
+            }
+            if let line = message.automation {
+                if let run = line.executionThreadId,
+                   let owner = shared.bots.first(where: { $0.tasks?.contains { $0.threadId == run } == true }) {
+                    automationRun = ThreadRef(botId: owner.id, threadId: run, title: line.name)
+                }
+                answeredLater = transcript[(index + 1)...].contains { $0.head.role == .user }
             }
         case let .assistantTurn(turn):
             if let id = revealedMessageId, turn.messages.contains(where: { $0.id == id }) { revealed = id }
@@ -688,6 +708,9 @@ struct ChatView: View {
             isPendingEdit: shared.pendingEditId == row.id,
             routineRun: routineRun,
             quoted: quoted,
+            oneChat: oneChat,
+            automationRun: automationRun,
+            answeredLater: answeredLater,
             context: shared.context,
             revealedMessageId: revealed,
             actions: shared.actions
@@ -726,6 +749,8 @@ struct ChatView: View {
             composerFocused = true
         case let .quote(messageId):
             reveal(messageId, proxy, in: transcriptSnapshot.rows)
+        case let .work(sheet):
+            shownWork = sheet
         }
     }
 
@@ -1253,7 +1278,7 @@ struct ChatView: View {
                 .glassCapsule()
                 .accessibilityLabel("Open \(current.name) settings")
                 .accessibilityValue(Text(verbatim: current.threadTitle))
-                .accessibilityHint("Threads, model, profile, notifications and voice")
+                .accessibilityHint("Model, profile, notifications and voice")
                 .accessibilityIdentifier("header-profile")
         } else if case let .room(room) = current {
             label
@@ -1367,18 +1392,6 @@ struct ChatView: View {
             ) { showingFileImporter = true },
         ]
         if case let .bot(bot) = current {
-            out.append(PlusAction(
-                id: "task", systemImage: "plus.square.on.square", title: "New thread",
-                subtitle: "Start a fresh thread with \(bot.name)"
-            ) { Task {
-                if let created = await session.createTask(for: bot, title: nil) {
-                    selectedThreadId = created.threadId
-                }
-            } })
-            out.append(PlusAction(
-                id: "tasks", systemImage: "square.stack", title: "Threads",
-                subtitle: "Switch, rename or remove one"
-            ) { showingTasks = true })
             out.append(PlusAction(
                 id: "settings", systemImage: "gearshape", title: "Bot settings",
                 subtitle: "Model, profile, voice and notifications"
@@ -1963,11 +1976,11 @@ struct ChatView: View {
             CommandSkillHUDView(
                 text: text,
                 isVisible: $showCommandHUD,
-                commands: current.isBot
-                    ? CommandSkillHUDView.defaultCommands
-                    : CommandSkillHUDView.defaultCommands.filter {
-                        $0.id != "browser" && (current.supportsTasks || $0.id != "tasks")
-                    },
+                commands: CommandSkillHUDView.defaultCommands.filter {
+                    current.isBot
+                        ? $0.id != "tasks"
+                        : $0.id != "browser" && (current.supportsTasks || $0.id != "tasks")
+                },
                 accentColor: MausPalette.color(current.color)
             ) { command in
                 switch command.id {
@@ -2316,6 +2329,9 @@ struct MessageRow: View, Equatable {
     var routineRun: ThreadRef? = nil
     /// The message this one replies to, when the phone holds it.
     var quoted: Message? = nil
+    var oneChat: OneChatDisplay? = nil
+    var automationRun: ThreadRef? = nil
+    var answeredLater = false
     let context: TranscriptRowContext
     let actions: TranscriptActions
     @State private var editingText = ""
@@ -2329,7 +2345,8 @@ struct MessageRow: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message && lhs.versions == rhs.versions && lhs.endsRun == rhs.endsRun
             && lhs.isPendingEdit == rhs.isPendingEdit && lhs.routineRun == rhs.routineRun
-            && lhs.quoted == rhs.quoted && lhs.context == rhs.context && lhs.actions == rhs.actions
+            && lhs.quoted == rhs.quoted && lhs.oneChat == rhs.oneChat && lhs.automationRun == rhs.automationRun
+            && lhs.answeredLater == rhs.answeredLater && lhs.context == rhs.context && lhs.actions == rhs.actions
     }
 
     var body: some View {
@@ -2474,7 +2491,11 @@ struct MessageRow: View, Equatable {
     private func content(_ presentation: MessagePresentation) -> some View {
         switch message.kind {
         case .text:
-            bubble(presentation)
+            if let automation = message.automation {
+                automationPost(automation, presentation)
+            } else {
+                bubble(presentation)
+            }
         case .options:
             // A structured ask draws its own card: its answers are the
             // model's questions, not an allow/deny a tap could stand for.
@@ -2490,14 +2511,12 @@ struct MessageRow: View, Equatable {
                 bubble(presentation)
             }
         case .activity:
-            ActivityChip(
-                tool: message.tool, threadRef: message.threadRef, openThread: actions.openThread,
-                outputIsProse: message.isTeammateReport
-            )
-            // A turn that failed because Claude Code is too old for the
-            // model: offer to run the updater for the engine this thread uses.
-            if message.tool?.claudeUpdate == true, let instanceId = context.claudeInstanceId {
-                ClaudeUpdateCard(instanceId: instanceId, tint: MausPalette.color(context.color), actions: actions)
+            if let oneChat {
+                OneChatLineView(display: oneChat, actions: actions)
+            } else if let checkBack = message.checkBack {
+                CheckBackLineView(line: checkBack, actions: actions)
+            } else {
+                activityChip
             }
         case .compaction:
             ReceiptChip(icon: "square.3.layers.3d", label: message.compaction?.chipText ?? message.text ?? "") {
@@ -2542,6 +2561,36 @@ struct MessageRow: View, Equatable {
 
     private func author(of message: Message) -> String {
         message.role == .user ? String(localized: "You") : (message.from?.name ?? context.name)
+    }
+
+    @ViewBuilder private var activityChip: some View {
+        ActivityChip(
+            tool: message.tool, threadRef: message.threadRef, openThread: actions.openThread,
+            outputIsProse: message.isTeammateReport
+        )
+        // A turn that failed because Claude Code is too old for the
+        // model: offer to run the updater for the engine this thread uses.
+        if message.tool?.claudeUpdate == true, let instanceId = context.claudeInstanceId {
+            ClaudeUpdateCard(instanceId: instanceId, tint: MausPalette.color(context.color), actions: actions)
+        }
+    }
+
+    /// An automation's post: its first line, then what it said with a red or
+    /// amber edge when it failed or still needs the person. A quiet run is the line alone.
+    @ViewBuilder
+    private func automationPost(_ line: AutomationLine, _ presentation: MessagePresentation) -> some View {
+        let tone = line.tone(card: message.card, answeredLater: answeredLater)
+        AutomationHeadView(line: line, at: message.date, tone: tone, run: automationRun, actions: actions)
+            .padding(.leading, 4)
+        if line.quiet != true {
+            HStack(alignment: .top, spacing: 6) {
+                if let tone {
+                    Capsule().fill(tone.edge).frame(width: 3)
+                }
+                bubble(presentation)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func bubble(_ presentation: MessagePresentation) -> TextBubble {
@@ -3527,44 +3576,25 @@ struct CardView: View {
         return Text("Send on your behalf?")
     }
 
+    /// A settled proposal is one centered line, as on the desktop: what the
+    /// bot changed, or what happened to the ask.
     private func settledProposal(_ card: OptionCard) -> some View {
-        let shown = card.skillRequest.map { $0.preview ?? "" } ?? card.subtitle
-        let more = shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : shown
-        return VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { showingDetails.toggle() }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: card.outcome?.isPositive == true ? "checkmark" : "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                    settledLine(card)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if more != nil {
-                        Text(showingDetails ? "Hide details" : "Details")
-                            .fontWeight(.semibold)
-                    }
-                }
+        VStack(spacing: 6) {
+            settledLine(card)
                 .font(.system(size: 13))
                 .foregroundStyle(Color.secondary)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(more == nil)
-            .accessibilityIdentifier("settled-proposal")
-            .accessibilityAddTraits(showingDetails ? .isSelected : [])
-
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .frame(minHeight: 28)
+                .accessibilityIdentifier("settled-proposal")
             if card.showsHeldNote, let held = card.held {
                 Label(held, systemImage: "exclamationmark.shield")
                     .font(.system(size: 13))
                     .foregroundStyle(.orange)
             }
-            if showingDetails, let more {
-                detailsText(more)
-            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { showingDetails = false }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
     }
 
     private func settledLine(_ card: OptionCard) -> Text {

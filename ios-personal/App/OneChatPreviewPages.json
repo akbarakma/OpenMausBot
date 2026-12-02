@@ -1,0 +1,49 @@
+{
+ "exchange": {
+  "lines": [
+   {
+    "id": "n1:ask",
+    "at": 1796230980000,
+    "botId": "preview-mira",
+    "text": "Is Akbar free Friday afternoon? I want to book the dentist."
+   },
+   {
+    "id": "n1:reply",
+    "at": 1796231040000,
+    "botId": "preview-kara",
+    "text": "Free after 13:00 WIB. He has a call at 15:30, so keep that hour open."
+   },
+   {
+    "id": "n2:ask",
+    "at": 1796231280000,
+    "botId": "preview-mira",
+    "text": "Does he need a reminder the night before?"
+   },
+   {
+    "id": "n2:reply",
+    "at": 1796231280000,
+    "botId": "preview-kara",
+    "text": "",
+    "status": "working"
+   }
+  ]
+ },
+ "mira-job": {
+  "messages": [
+   {
+    "id": "j1",
+    "role": "user",
+    "kind": "text",
+    "at": 1796231160000,
+    "text": "Draft the Q4 invoice for Acme from the timesheet."
+   },
+   {
+    "id": "j2",
+    "role": "bot",
+    "kind": "text",
+    "at": 1796231340000,
+    "text": "Drafted **INV-2026-Q4** for Acme: 42 hours, Rp 18.900.000. It's in Files as `acme-q4.pdf`."
+   }
+  ]
+ }
+}

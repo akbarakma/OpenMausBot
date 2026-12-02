@@ -37,18 +37,27 @@ extension ChatBackdrop {
     var cardColor: Color {
         switch self {
         case .black: Color(uiColor: .secondarySystemGroupedBackground)
-        case .ink: Color(.sRGB, red: 30 / 255, green: 33 / 255, blue: 45 / 255, opacity: 1)
+        case .ink: Color(.sRGB, red: 32 / 255, green: 32 / 255, blue: 35 / 255, opacity: 1)
+        case .grey: Color.white
         }
     }
 
+    var colorScheme: ColorScheme { isLight ? .light : .dark }
+
+    static func stored(_ raw: String) -> ChatBackdrop {
+        ChatBackdrop(rawValue: raw) ?? .fallback
+    }
+
     static func screenFill(stored raw: String, scheme: ColorScheme) -> Color {
-        guard scheme == .dark else { return Color(uiColor: .systemBackground) }
-        return (ChatBackdrop(rawValue: raw) ?? .fallback).color
+        let backdrop = stored(raw)
+        guard (scheme == .light) == backdrop.isLight else { return Color(uiColor: .systemGroupedBackground) }
+        return backdrop.color
     }
 
     static func cardFill(stored raw: String, scheme: ColorScheme) -> Color {
-        guard scheme == .dark else { return Color(uiColor: .secondarySystemGroupedBackground) }
-        return (ChatBackdrop(rawValue: raw) ?? .fallback).cardColor
+        let backdrop = stored(raw)
+        guard (scheme == .light) == backdrop.isLight else { return Color(uiColor: .secondarySystemGroupedBackground) }
+        return backdrop.cardColor
     }
 }
 

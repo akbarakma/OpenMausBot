@@ -25,8 +25,6 @@ struct ChatListView: View {
     @State private var searching = false
     @State private var searchOpen = false
     @State private var showingUpdates = false
-    @State private var creatingThreads = Set<String>()
-    @State private var managingThreads: Chat?
     /// The preview lines, folded again only for a thread that changed.
     /// Filled while rendering: a cache, not something any view observes.
     @State private var previewCache = RosterPreviewCache()
@@ -135,13 +133,6 @@ struct ChatListView: View {
             .sheet(isPresented: $reordering) {
                 reorderSheet(homeSections(summaries))
             }
-            .sheet(item: $managingThreads) { chat in
-                TaskManagerView(chat: chat) { threadId in
-                    guard let bot = session.state.bot(forThread: threadId) else { return }
-                    managingThreads = nil
-                    path.append(Chat.bot(bot))
-                }
-            }
             .task(id: query) {
                 let expected = query
                 guard expected.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 else {
@@ -171,6 +162,8 @@ struct ChatListView: View {
             Text(verbatim: "MausBot")
                 .font(.largeTitle.bold())
                 .foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .fixedSize()
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("home-title")
             Spacer(minLength: 8)
@@ -221,13 +214,6 @@ struct ChatListView: View {
 
     @ViewBuilder
     private func botMenu(_ bot: Bot) -> some View {
-        Button { createThread(for: bot) } label: {
-            Label("New thread", systemImage: "square.and.pencil")
-        }
-        .disabled(creatingThreads.contains(bot.id))
-        Button { managingThreads = .bot(bot) } label: {
-            Label("Manage threads", systemImage: "list.bullet")
-        }
         if bot.id != session.state.unsectionedChief?.id {
             let isPinned = bot.pinned == true
             Button {
@@ -543,16 +529,6 @@ struct ChatListView: View {
         bot.projected(forThread: session.state.homeThread(of: bot)) ?? bot
     }
 
-    private func createThread(for bot: Bot) {
-        guard creatingThreads.insert(bot.id).inserted else { return }
-        Task {
-            defer { creatingThreads.remove(bot.id) }
-            if let created = await session.createRosterThread(for: bot) {
-                path.append(Chat.bot(created))
-            }
-        }
-    }
-
     /// Thread ids, not chats: a row shows one thread and opens it.
     private func waitingChats(_ approvals: [(threadId: String, message: Message)]) -> Set<String> {
         Set(approvals.map(\.threadId))
@@ -716,6 +692,14 @@ enum RelativeStamp {
         if let week = calendar.date(byAdding: .day, value: -6, to: Date()), date > week {
             return date.formatted(.dateTime.weekday(.wide))
         }
+        return date.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    /// A day on its own: "Today", "Yesterday" or "3 Dec".
+    static func day(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
         return date.formatted(.dateTime.day().month(.abbreviated))
     }
 

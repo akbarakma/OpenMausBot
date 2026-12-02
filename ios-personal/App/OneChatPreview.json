@@ -1,0 +1,295 @@
+{
+ "bots": [
+  {
+   "id": "preview-kara",
+   "threadId": "kara-main",
+   "mainThreadId": "kara-main",
+   "name": "Kara",
+   "title": "Chief of Staff",
+   "description": "",
+   "notifications": true,
+   "color": "purple",
+   "unread": false,
+   "modelSelection": {
+    "instanceId": "preview",
+    "model": "preview"
+   },
+   "createdAt": 1796148000000,
+   "tasks": [
+    {
+     "threadId": "kara-main",
+     "title": "Main Chat",
+     "createdAt": 1796148000000,
+     "updatedAt": 1796231040000,
+     "unread": false
+    },
+    {
+     "threadId": "kara-job",
+     "title": "Calendar",
+     "createdAt": 1796230980000,
+     "openedBy": {
+      "botId": "preview-mira",
+      "name": "Mira",
+      "at": 1796230980000
+     }
+    }
+   ],
+   "messages": [
+    {
+     "id": "k-from",
+     "role": "bot",
+     "kind": "activity",
+     "at": 1796230980000,
+     "tool": {
+      "name": "Message from Mira: Is Akbar free Friday afternoon?",
+      "ok": true
+     },
+     "threadRef": {
+      "botId": "preview-kara",
+      "threadId": "kara-job",
+      "title": "Calendar"
+     }
+    },
+    {
+     "id": "k-reply",
+     "role": "bot",
+     "kind": "activity",
+     "at": 1796231040000,
+     "tool": {
+      "name": "Replied to Mira: Free after 13:00 WIB.",
+      "ok": true
+     },
+     "threadRef": {
+      "botId": "preview-kara",
+      "threadId": "kara-job",
+      "title": "Calendar"
+     }
+    }
+   ],
+   "chiefOfStaff": true
+  },
+  {
+   "id": "preview-mira",
+   "threadId": "mira-main",
+   "mainThreadId": "mira-main",
+   "name": "Mira",
+   "title": "Assistant",
+   "description": "",
+   "notifications": true,
+   "color": "orange",
+   "unread": true,
+   "modelSelection": {
+    "instanceId": "preview",
+    "model": "preview"
+   },
+   "createdAt": 1796148000000,
+   "tasks": [
+    {
+     "threadId": "mira-main",
+     "title": "Main Chat",
+     "createdAt": 1796148000000,
+     "updatedAt": 1796231460000,
+     "unread": true
+    },
+    {
+     "threadId": "mira-job",
+     "title": "Draft Q4 invoice",
+     "createdAt": 1796231160000,
+     "openedBy": {
+      "botId": "preview-mira",
+      "name": "Mira",
+      "at": 1796231160000
+     },
+     "unread": true
+    },
+    {
+     "threadId": "run-sweep",
+     "title": "Inbox sweep",
+     "createdAt": 1796169600000,
+     "routineRunId": "x1"
+    },
+    {
+     "threadId": "run-sync",
+     "title": "Invoice sync",
+     "createdAt": 1796173200000,
+     "routineRunId": "x2"
+    }
+   ],
+   "messages": [
+    {
+     "id": "sweep",
+     "role": "bot",
+     "kind": "text",
+     "at": 1796169600000,
+     "text": "Nothing new",
+     "automation": {
+      "routineId": "r1",
+      "runId": "x1",
+      "name": "Inbox sweep",
+      "trigger": "schedule",
+      "executionThreadId": "run-sweep",
+      "scheduledFor": 1796169600000,
+      "quiet": true
+     }
+    },
+    {
+     "id": "sync",
+     "role": "bot",
+     "kind": "text",
+     "at": 1796173260000,
+     "text": "Xero rejected the login. I stopped before sending anything.",
+     "automation": {
+      "routineId": "r2",
+      "runId": "x2",
+      "name": "Invoice sync",
+      "trigger": "schedule",
+      "executionThreadId": "run-sync",
+      "scheduledFor": 1796173200000,
+      "failed": true
+     }
+    },
+    {
+     "id": "ask",
+     "role": "user",
+     "kind": "text",
+     "at": 1796230920000,
+     "text": "Can you book the dentist for Friday?"
+    },
+    {
+     "id": "x-ask",
+     "role": "bot",
+     "kind": "activity",
+     "at": 1796230980000,
+     "tool": {
+      "name": "Messaged Kara",
+      "ok": true
+     },
+     "threadRef": {
+      "botId": "preview-kara",
+      "threadId": "kara-job",
+      "title": "Calendar"
+     },
+     "from": {
+      "botId": "preview-mira",
+      "name": "Mira",
+      "color": "purple"
+     },
+     "roomRequest": {
+      "id": "q1",
+      "phase": "request"
+     }
+    },
+    {
+     "id": "x-result",
+     "role": "bot",
+     "kind": "activity",
+     "at": 1796231040000,
+     "tool": {
+      "name": "Kara replied",
+      "ok": true
+     },
+     "threadRef": {
+      "botId": "preview-kara",
+      "threadId": "kara-job",
+      "title": "Calendar"
+     },
+     "roomRequest": {
+      "id": "q1",
+      "phase": "result"
+     }
+    },
+    {
+     "id": "answer",
+     "role": "bot",
+     "kind": "text",
+     "at": 1796231100000,
+     "text": "Booked 14:00 WIB on Friday. Kara checked your calendar first, and 15:30 stays free for your call.",
+     "turnId": "t1",
+     "turnTerminal": true
+    },
+    {
+     "id": "job-start",
+     "role": "bot",
+     "kind": "activity",
+     "at": 1796231160000,
+     "tool": {
+      "name": "#Draft Q4 invoice",
+      "ok": true
+     },
+     "threadRef": {
+      "botId": "preview-mira",
+      "threadId": "mira-job",
+      "title": "Draft Q4 invoice"
+     },
+     "roomRequest": {
+      "id": "q2",
+      "phase": "request"
+     }
+    },
+    {
+     "id": "job-end",
+     "role": "bot",
+     "kind": "activity",
+     "at": 1796231340000,
+     "tool": {
+      "name": "#Draft Q4 invoice replied",
+      "ok": true
+     },
+     "threadRef": {
+      "botId": "preview-mira",
+      "threadId": "mira-job",
+      "title": "Draft Q4 invoice"
+     },
+     "roomRequest": {
+      "id": "q2",
+      "phase": "result"
+     }
+    },
+    {
+     "id": "skill",
+     "role": "bot",
+     "kind": "options",
+     "at": 1796231400000,
+     "card": {
+      "title": "Add the invoice-reader skill?",
+      "subtitle": "",
+      "options": [
+       "Allow",
+       "Deny"
+      ],
+      "answered": "allow",
+      "skillRequest": {
+       "version": 1,
+       "requestId": "s1",
+       "botId": "preview-mira",
+       "threadId": "mira-main",
+       "stagedId": "st1",
+       "action": "create",
+       "name": "invoice-reader",
+       "gist": "Reads invoices",
+       "warnings": [],
+       "createdAt": 1796231400000
+      }
+     }
+    },
+    {
+     "id": "check",
+     "role": "bot",
+     "kind": "activity",
+     "at": 1796231460000,
+     "tool": {
+      "name": "Check back",
+      "ok": true
+     },
+     "checkBack": {
+      "id": "cb1",
+      "dueAt": 1796349600000,
+      "status": "pending",
+      "note": "Remind Akbar about the dentist"
+     }
+    }
+   ]
+  }
+ ],
+ "groups": []
+}

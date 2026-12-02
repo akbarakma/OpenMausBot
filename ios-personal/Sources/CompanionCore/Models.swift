@@ -175,6 +175,12 @@ public struct ThreadRef: Codable, Hashable, Sendable {
     public var botId: String
     public var threadId: String
     public var title: String
+
+    public init(botId: String, threadId: String, title: String) {
+        self.botId = botId
+        self.threadId = threadId
+        self.title = title
+    }
 }
 
 /// A credential request created by the desktop for one paused task.
@@ -293,6 +299,10 @@ public struct Message: Codable, Hashable, Identifiable, Sendable {
     public var via: String?
     public var reactions: [Reaction]?
     public var comm: CommChip?
+    public var roomRequest: RoomRequest?
+    public var sentDirectly: SentDirectly?
+    public var automation: AutomationLine?
+    public var checkBack: CheckBackLine?
     /// Screen messages in the paged shape: the pixels live behind
     /// `/api/threads/:threadId/messages/:id/image` rather than inline.
     public var hasImage: Bool?
@@ -367,6 +377,8 @@ public struct BotTask: Codable, Hashable, Sendable {
     /// idle instead of spinning a work glyph for the whole teammate run.
     public var waitingOnTeammate: Bool?
     public var unread: Bool?
+    /// Asks in this thread still waiting on the person.
+    public var openAsks: Int? = nil
     public var approvalMode: String?
     public var autoApprove: Bool?
     public var alwaysAllow: [String]?

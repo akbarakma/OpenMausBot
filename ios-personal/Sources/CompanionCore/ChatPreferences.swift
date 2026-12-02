@@ -232,9 +232,16 @@ extension ToolActivity {
     public var label: String { failedTurnCause(name) ?? name }
 }
 
+/// A row the desktop draws as one centered line in a bot's chat: a side job,
+/// two bots' exchange, or a check-back. Like a status notice it is never
+/// hidden or folded into a run of tool chips.
+public func isOneChatLine(_ message: Message) -> Bool {
+    message.kind == .activity && (message.threadRef != nil || message.checkBack != nil)
+}
+
 func isFinishedToolStep(_ message: Message) -> Bool {
     guard message.kind == .activity, let tool = message.tool, tool.ok == true,
-          message.comm == nil, message.threadRef == nil, failedTurnCause(tool.name) == nil
+          message.comm == nil, !isOneChatLine(message), failedTurnCause(tool.name) == nil
     else { return false }
     return !["recovery:", "notice:", "stopped:"].contains { tool.name.hasPrefix($0) }
 }
@@ -338,7 +345,8 @@ public func transcriptRows(_ messages: [Message], detail: ActivityDetail, foldsN
         }
         if hiddenIDs.contains(message.id) { continue }
         if detail != .full, message.card?.leavesTranscriptWhenSettled == true { continue }
-        if detail == .hidden && isActivityReceipt(message) && !isStatusNotice(message) && !isFailedTurn(message) { continue }
+        if detail == .hidden && isActivityReceipt(message) && !isStatusNotice(message) && !isFailedTurn(message)
+            && !isOneChatLine(message) { continue }
         // A turn that touched nothing leaves a digest with nothing to show;
         // an empty row would still cost the transcript a gap.
         if message.kind == .digest && DigestSummary(text: message.text ?? "").isEmpty { continue }
@@ -351,7 +359,7 @@ public func transcriptRows(_ messages: [Message], detail: ActivityDetail, foldsN
             rows.append(.message(message))
             continue
         }
-        if message.tool?.ok == false || isStatusNotice(message) {
+        if message.tool?.ok == false || isStatusNotice(message) || isOneChatLine(message) {
             flush()
             rows.append(.message(message))
             continue

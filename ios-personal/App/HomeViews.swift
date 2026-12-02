@@ -249,6 +249,7 @@ struct FavoritesBlock: View {
 /// Profile, or their initial while it loads or when none is set.
 struct AccountPhoto: View {
     @EnvironmentObject private var session: Session
+    @Environment(\.colorScheme) private var colorScheme
     let size: CGFloat
     @State private var name = ""
     @State private var image: UIImage?
@@ -265,6 +266,7 @@ struct AccountPhoto: View {
                 ProfileAvatar(name: name.isEmpty ? (session.connection?.name ?? "You") : name, size: size)
             }
         }
+        .overlay(Circle().strokeBorder(Color.black.opacity(colorScheme == .dark ? 0.6 : 0.18), lineWidth: 2))
         .task(id: session.connection?.id) {
             name = ""
             image = nil
@@ -304,18 +306,6 @@ struct ConnectionChip: View {
             .padding(.vertical, 6)
             .glassCapsule(interactive: false)
             .accessibilityIdentifier("connection-chip")
-    }
-}
-
-extension Session {
-    /// A new thread started from a home menu. A failure always says
-    /// something, even when the client had no error.
-    func createRosterThread(for bot: Bot) async -> Bot? {
-        if let created = await createTask(for: bot, title: nil) { return created }
-        if actionError == nil {
-            actionError = "Couldn't create a thread. Check the connection and try again."
-        }
-        return nil
     }
 }
 
