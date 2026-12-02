@@ -270,7 +270,7 @@ describe("BotListItem", () => {
     expect(markup.indexOf('data-testid="bot-role"')).toBeLessThan(markup.indexOf(">All set.<"));
     expect(titleLine.test(markup)).toBe(false);
     expect(markup).toContain('title="Atlas · Developer"');
-    expect(markup).toContain('title="Double-click to rename"');
+    expect(markup).not.toContain("Double-click to rename");
   });
 
   it("gives way to the name: the role takes only the room left and steps aside below a word's width", () => {

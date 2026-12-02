@@ -7,12 +7,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppState, Bot, InstanceInfo, Message, Task } from "@/state/store";
 
 const renders = vi.hoisted(() => ({ bots: [] as string[], threads: [] as string[] }));
-vi.mock("./RenameTitle", () => ({
-  RenameTitle: ({ value }: { value: string }) => {
-    renders.bots.push(value);
-    return createElement("span", null, value);
-  },
-}));
+vi.mock("./Avatar", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./Avatar")>();
+  return {
+    ...actual,
+    BotAvatar: (props: Parameters<typeof actual.BotAvatar>[0]) => {
+      renders.bots.push(props.bot.name);
+      return createElement(actual.BotAvatar, props);
+    },
+  };
+});
 vi.mock("./ConfirmDialog", async (importOriginal) => ({
   ...await importOriginal<typeof import("./ConfirmDialog")>(),
   // Every thread row keeps its closed delete confirmation mounted, and its body names the thread.

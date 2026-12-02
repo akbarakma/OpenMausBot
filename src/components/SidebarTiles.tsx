@@ -1,18 +1,17 @@
 import { Crown, Loader2, Phone } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useLiveMedia } from "@/lib/live-call-media";
 import { useShowThreads } from "@/lib/thread-preferences";
-import { api, openBotRow, useStore, type Bot } from "@/state/store";
+import { openBotRow, useStore, type Bot } from "@/state/store";
 import { useChiefStepOpen } from "@/lib/default-bot";
 
 import { BotAvatar } from "./Avatar";
 import { botTooltip } from "./BotModelBadge";
 import { liveBadgeFor } from "./LiveCallPill";
 import { pinnedCircleDragClass, pinnedCircleDragHandlers, usePinnedCircleDrag, type PinnedCircleDragProps } from "./PinnedCircleThreads";
-import { RenameTitle } from "./RenameTitle";
 import { openBotContextMenu, useVisibleMessages, type BotRowProps } from "./Sidebar";
 import { sidebarBotStatus } from "./SidebarBotActivity";
 import { TITLE_CHIP } from "./SidebarRowMarkers";
@@ -25,11 +24,9 @@ const RING = "ring-2 ring-panel";
 type TileProps = BotRowProps & PinnedCircleDragProps & { primary?: boolean };
 
 export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, drag, dragging, drop, prevId, nextId, ...row }: TileProps) {
-  const { bot, selected, deleting, mascotMotion, pendingQueued, instances, liveCall, dispatch, onMenu, renameRequest } = row;
+  const { bot, selected, deleting, mascotMotion, pendingQueued, instances, liveCall, dispatch, onMenu } = row;
   const showThreads = useShowThreads();
   const liveMedia = useLiveMedia();
-  const remoteClient = typeof window !== "undefined" && window.ogb?.remoteClient?.active === true;
-  const [renaming, setRenaming] = useState(false);
   const visible = useVisibleMessages(bot);
   const { waiting, working, running, failed, teammateWait, queued } = sidebarBotStatus(bot, pendingQueued, visible);
   const { unread, noticing } = useBotUnread(bot);
@@ -41,14 +38,7 @@ export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, dr
   const label = [bot.name, bot.chiefOfStaff ? t("sidebar.bot.chiefOfStaff") : "", onLiveCall ? t("call.live.badge") : "", status, unread ? t("task.unread") : ""].filter(Boolean).join(" · ");
   const reorder = pinnedCircleDragHandlers(bot.id, { drag, dragging, prevId, nextId });
   const open = () => openBotRow(dispatch, bot, showThreads, selected);
-  const rename = (name: string) => {
-    if (!remoteClient) return dispatch({ type: "updateBot", botId: bot.id, patch: { name } });
-    void api(`/api/bots/${bot.id}/profile`, { method: "PATCH", body: JSON.stringify({ name }) })
-      .then(({ bot: updated }) => dispatch({ type: "botPatched", bot: updated }))
-      .catch((cause) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }));
-  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (renaming) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       open();
@@ -63,18 +53,18 @@ export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, dr
   const dot = (testId: string, tone: string) => <span data-testid={testId} aria-hidden="true" className={cn("absolute -right-0.5 -top-0.5 size-3 rounded-full", tone, RING)} />;
   return (
     <div
-      role={renaming ? undefined : "button"}
-      tabIndex={renaming ? undefined : 0}
+      role="button"
+      tabIndex={0}
       data-sidebar-bot-row={bot.id}
       data-sidebar-tile={primary ? "primary" : "pinned"}
-      draggable={Boolean(drag) && !renaming} data-look="sidebar-bot"
-      aria-label={renaming ? undefined : label}
-      aria-current={selected && !renaming ? "page" : undefined}
+      draggable={Boolean(drag)} data-look="sidebar-bot"
+      aria-label={label}
+      aria-current={selected ? "page" : undefined}
       aria-busy={deleting || undefined}
       aria-keyshortcuts={drag ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
       title={tooltip}
       {...reorder}
-      onClick={(event: MouseEvent) => { if (!renaming && !(event.target instanceof HTMLInputElement)) open(); }}
+      onClick={open}
       onKeyDown={onKeyDown}
       onContextMenu={(event) => openBotContextMenu(onMenu, bot.id, event)}
       className={cn(
@@ -109,17 +99,9 @@ export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, dr
         )}
       </span>
       <span className="mt-1.5 flex w-full min-w-0 justify-center">
-        <RenameTitle
-          value={bot.name}
-          editRequest={renameRequest}
-          title={tooltip}
-          onCommit={rename}
-          onEditingChange={setRenaming}
-          className="min-w-0 truncate text-center text-[13px] font-medium leading-4 text-ink"
-          inputClassName="w-full rounded bg-inset px-1 text-center text-[13px] font-medium leading-4"
-        />
+        <span className="min-w-0 truncate text-center text-[13px] font-medium leading-4 text-ink">{bot.name}</span>
       </span>
-      {title && !renaming && <span data-testid="tile-role" className={cn(TITLE_CHIP, "mt-1 max-w-full")}>{title}</span>}
+      {title && <span data-testid="tile-role" className={cn(TITLE_CHIP, "mt-1 max-w-full")}>{title}</span>}
     </div>
   );
 });
