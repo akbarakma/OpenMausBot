@@ -3103,7 +3103,8 @@ app.on("before-quit", (e) => {
   ]);
   cleanup.then(() => {
     cuaCleanedUp = true;
-    app.quit();
+    // Electron 43 stores this cancelled before-quit's result after its listeners' microtasks run, so a quit from one is undone.
+    setImmediate(() => app.quit());
   });
 });
 
