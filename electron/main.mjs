@@ -3101,11 +3101,8 @@ app.on("before-quit", (e) => {
       if (!stopped) slog("server child did not stop before desktop exit; retaining the data-directory lease");
     }),
   ]);
-  cleanup.then(() => {
-    cuaCleanedUp = true;
-    // Electron 43 stores this cancelled before-quit's result after its listeners' microtasks run, so a quit from one is undone.
-    setImmediate(() => app.quit());
-  });
+  // Electron 43 stores this cancelled before-quit's result after its listeners' microtasks run, so a quit from one is undone.
+  cleanup.then(() => { cuaCleanedUp = true; setImmediate(() => app.quit()); });
 });
 
 function releaseDesktopDataDirLease() {
