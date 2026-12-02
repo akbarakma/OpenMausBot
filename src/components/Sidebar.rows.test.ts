@@ -12,7 +12,7 @@ vi.mock("./Avatar", async (importOriginal) => {
   return {
     ...actual,
     BotAvatar: (props: Parameters<typeof actual.BotAvatar>[0]) => {
-      renders.bots.push(props.bot.name);
+      renders.bots.push(props.bot.name ?? "");
       return createElement(actual.BotAvatar, props);
     },
   };
