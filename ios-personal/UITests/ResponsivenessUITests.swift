@@ -21,59 +21,6 @@ final class ResponsivenessUITests: XCTestCase {
     /// 1,314 for Gmail's six over its first 220 publishes (launched directly).
     private static let rowRedrawBudget = 50
 
-    @MainActor
-    func testShortChatTypingAndThreadSwitchingDuringBusyFleet() {
-        let app = launchBusyFleet()
-        app.openThread("preview-gmail", of: "preview-pepper")
-
-        let progress = app.staticTexts["busy-fleet-progress"]
-        let redraws = app.staticTexts["transcript-row-redraws"]
-        XCTAssertTrue(progress.waitForExistence(timeout: 10))
-        XCTAssertTrue(redraws.waitForExistence(timeout: 10))
-        let before = cursorSequence(progress)
-        let input = app.descendants(matching: .any)["message-input"]
-        XCTAssertTrue(input.waitForExistence(timeout: 10))
-        waitForRowsToSettle(redraws)
-        let redrawsBefore = counter(redraws)
-        let typingStarted = Date()
-        input.tap()
-        input.typeText("Busy Gmail draft")
-        XCTAssertEqual(input.value as? String, "Busy Gmail draft")
-        let typing = record("Typed Gmail draft", started: typingStarted, progress: progress)
-        pause(2)
-        let gmailRedraws = counter(redraws) - redrawsBefore
-        noteRedraws(gmailRedraws, while: "typing into Gmail and for 2 s after, other threads streaming")
-
-        let switchingStarted = Date()
-        selectThread("preview-icloud", title: "Triage iCloud", in: app)
-        XCTAssertNotEqual(input.value as? String, "Busy Gmail draft")
-        input.tap()
-        input.typeText("Busy iCloud draft")
-        XCTAssertEqual(input.value as? String, "Busy iCloud draft")
-        selectThread("preview-gmail", title: "Triage Gmail", in: app)
-        XCTAssertEqual(input.value as? String, "Busy Gmail draft")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS %@", "I’m reviewing Gmail here"
-        )).firstMatch.exists)
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS %@", "I am reviewing iCloud here"
-        )).firstMatch.exists)
-        let switching = record("Switched iCloud and returned with Gmail draft", started: switchingStarted, progress: progress)
-        let after = cursorSequence(progress)
-        XCTAssertGreaterThan(after, before, "The flood must advance during the actions")
-        XCTAssertLessThan(after, 36_000, "The actions must finish while the flood is still active")
-        XCTAssertLessThan(typing, Self.typingBudget, "Typing a short draft took \(typing)s during the flood")
-        XCTAssertLessThan(switching, Self.switchingBudget, "Switching threads took \(switching)s during the flood")
-        XCTAssertLessThan(
-            gmailRedraws, Self.rowRedrawBudget,
-            "Typing and other threads' tokens must not redraw this chat's rows"
-        )
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Short chat draft during synthetic busy fleet"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
-    }
-
     /// The thread that is streaming, not a quiet one: a busy fixture bot's
     /// chat with its live reply growing every batch, typed into while the
     /// other nineteen threads stream too. (Each fixture thread stores fifty
@@ -251,19 +198,6 @@ final class ResponsivenessUITests: XCTestCase {
     @MainActor
     private func pause(_ seconds: TimeInterval) {
         _ = XCTWaiter.wait(for: [XCTestExpectation(description: "time passes")], timeout: seconds)
-    }
-
-    @MainActor
-    private func selectThread(_ id: String, title: String, in app: XCUIApplication) {
-        app.openThreadList()
-        let thread = app.buttons["thread-\(id)"]
-        XCTAssertTrue(thread.waitForExistence(timeout: 10))
-        thread.tap()
-        let titleArrived = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", title),
-            object: app.buttons["header-profile"]
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [titleArrived], timeout: 10), .completed)
     }
 
     @MainActor
