@@ -28,8 +28,6 @@ struct ChatListView: View {
     /// The preview lines, folded again only for a thread that changed.
     /// Filled while rendering: a cache, not something any view observes.
     @State private var previewCache = RosterPreviewCache()
-    /// Working bots' faces: six move at once.
-    @State private var motionBudget = MascotMotionBudget(limit: 6)
     @FocusState private var searchFocused: Bool
 
     private var homeFill: Color {
@@ -62,7 +60,6 @@ struct ChatListView: View {
                 }
                 .padding(.bottom, 16)
             }
-            .environment(\.mascotMotionBudget, motionBudget)
             .refreshable { await session.refresh() }
             .scrollContentBackground(.hidden)
             .accessibilityIdentifier("roster-list")
@@ -205,7 +202,6 @@ struct ChatListView: View {
             FavoritesBlock(
                 chief: chief.map(atHomeThread),
                 pinned: pinned.map(atHomeThread),
-                face: { MausState.forChat(.bot($0), in: session.state) },
                 open: open,
                 menu: { AnyView(botMenu($0)) }
             )
@@ -317,8 +313,7 @@ struct ChatListView: View {
     }
 
     private func rows(_ rows: [ChatSummary], waiting: Set<String>) -> some View {
-        let state = session.state
-        return ForEach(rows) { summary in
+        ForEach(rows) { summary in
             let row = Button { open(summary) } label: {
                 HomeRow(
                     chat: summary.chat,
@@ -326,7 +321,6 @@ struct ChatListView: View {
                     preview: summary.preview,
                     at: summary.lastActivity,
                     today: today,
-                    face: MausState.forChat(summary.chat, in: state),
                     waiting: waiting.contains(summary.chat.threadId)
                 )
                 .equatable()
@@ -629,7 +623,7 @@ struct MascotStack: View {
     var body: some View {
         HStack(spacing: -overlap) {
             ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
-                MausAvatar(color: color, size: size, state: .idle, animated: false)
+                MausAvatar(color: color, size: size)
                     .padding(2)
                     .background(Circle().fill(ChatBackdrop.screenFill(stored: chatBackdropRaw, scheme: colorScheme)))
             }

@@ -14,10 +14,9 @@ extension CompanionState {
 extension BotActivityContent {
     /// What one bot's activity shows for its update. Built here rather than
     /// in the app so the pacing tests drive exactly what the island sends.
-    public init(update: ChatUpdate, face: String, since: Date) {
+    public init(update: ChatUpdate, since: Date) {
         let needsYou = update.kind == .needsYou
         self.init(
-            face: face,
             kind: needsYou ? "needsYou" : "working",
             headline: needsYou ? "\(update.chat.name) needs you" : "\(update.chat.name) is working",
             line: update.line.isEmpty ? (update.card?.title ?? "") : update.line,
@@ -50,7 +49,7 @@ extension BotActivityContent {
 /// not. So narration is held to one update per `workingLineInterval` per bot
 /// — five seconds, long enough to read a 120-character line, one update a
 /// second for a five-bot fleet — and everything else goes at once: an ask,
-/// a kind change, a face, the thread, a bot appearing or ending.
+/// a kind change, the thread, a bot appearing or ending.
 public struct LiveActivityPacer: Sendable {
     public static let workingLineInterval: TimeInterval = 5
 

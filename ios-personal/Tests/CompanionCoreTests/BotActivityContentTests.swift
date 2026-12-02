@@ -8,7 +8,7 @@ final class BotActivityContentTests: XCTestCase {
 
     private func content(threadId: String = "thread-a", card: OptionCard? = nil, kind: String = "needsYou") -> BotActivityContent {
         BotActivityContent(
-            face: "waiting", kind: kind, headline: "Pepper needs you", line: "echo hello",
+            kind: kind, headline: "Pepper needs you", line: "echo hello",
             threadId: threadId, card: card ?? self.card(), since: Date(timeIntervalSince1970: 0)
         )
     }

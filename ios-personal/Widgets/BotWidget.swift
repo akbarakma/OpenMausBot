@@ -61,7 +61,6 @@ struct ChatEntity: AppEntity, Codable, Equatable {
     let id: String
     let name: String
     let color: String
-    let face: String
     /// Optional so an entity the system saved before this field still decodes.
     var faceColor: MascotFaceColor? = nil
 
@@ -74,11 +73,10 @@ struct ChatEntity: AppEntity, Codable, Equatable {
         DisplayRepresentation(title: "\(name)")
     }
 
-    init(id: String, name: String, color: String, face: String, faceColor: MascotFaceColor? = nil) {
+    init(id: String, name: String, color: String, faceColor: MascotFaceColor? = nil) {
         self.id = id
         self.name = name
         self.color = color
-        self.face = face
         self.faceColor = faceColor
     }
 
@@ -87,7 +85,6 @@ struct ChatEntity: AppEntity, Codable, Equatable {
             id: row.chat.threadId,
             name: row.chat.name,
             color: row.chat.color,
-            face: row.face,
             faceColor: row.chat.faceColor
         )
     }
@@ -196,7 +193,7 @@ struct BotTimelineProvider: AppIntentTimelineProvider {
         BotEntry(
             date: Date(),
             state: .quiet(WidgetSnapshot.empty()),
-            entity: ChatEntity(id: "demo", name: "Maus", color: "", face: MausState.idle.rawValue)
+            entity: ChatEntity(id: "demo", name: "Maus", color: "")
         )
     }
 
@@ -291,9 +288,8 @@ struct BotWidgetView: View {
     private func content(for entity: ChatEntity) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                MausFaceStill(
+                MausAvatar(
                     color: entry.row?.chat.color ?? entity.color,
-                    state: MausState(rawValue: entry.row?.face ?? entity.face) ?? .idle,
                     size: 28,
                     faceColor: entry.row?.chat.faceColor ?? entity.faceColor
                 )

@@ -159,9 +159,8 @@ struct UpdatesDigestView: View {
     ) -> some View {
         rowLink(row) {
             HStack(spacing: 8) {
-                MausFaceStill(
+                MausAvatar(
                     color: row.chat.color,
-                    state: MausState(rawValue: row.face) ?? .idle,
                     size: faceSize,
                     faceColor: row.chat.faceColor
                 )
@@ -235,12 +234,11 @@ struct UpdatesDigestView: View {
         case .quiet:
             // No chat to take a colour from, so the face wears the
             // palette's own fallback grey.
-            MausFaceStill(color: "", state: .idle, size: 44)
+            MausAvatar(color: "", size: 44)
         case .fresh, .stale:
             ZStack(alignment: .bottom) {
-                MausFaceStill(
+                MausAvatar(
                     color: faceRow?.chat.color ?? "",
-                    state: faceRow.map { MausState(rawValue: $0.face) ?? .idle } ?? .idle,
                     size: 44,
                     faceColor: faceRow?.chat.faceColor
                 )
@@ -269,9 +267,8 @@ struct UpdatesDigestView: View {
         case .fresh, .stale:
             if let row = rows.first {
                 HStack(spacing: 8) {
-                    MausFaceStill(
+                    MausAvatar(
                         color: row.chat.color,
-                        state: MausState(rawValue: row.face) ?? .idle,
                         size: 20,
                         faceColor: row.chat.faceColor
                     )

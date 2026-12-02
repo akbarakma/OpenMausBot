@@ -33,7 +33,7 @@ final class WidgetSnapshotTests: XCTestCase {
 
     func testSnapshotOmitsTranscriptsAndUnrelatedTasksWithoutChangingWidgetContent() throws {
         let state = try hydrated
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full) { _ in "idle" }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full)
         for (row, update) in zip(snapshot.rows, state.updates(detail: .full)) {
             XCTAssertEqual(row.chat.destination, update.chat.destination)
             XCTAssertEqual(row.chat.name, update.chat.name)
@@ -58,7 +58,7 @@ final class WidgetSnapshotTests: XCTestCase {
         var state = try hydrated
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         func snapshot(at offset: TimeInterval = 0, connectionID: String = "computer-1") -> WidgetSnapshot {
-            state.widgetSnapshot(connectionID: connectionID, detail: .full, now: now.addingTimeInterval(offset)) { _ in "idle" }
+            state.widgetSnapshot(connectionID: connectionID, detail: .full, now: now.addingTimeInterval(offset))
         }
         let first = snapshot()
         XCTAssertTrue(first.shouldReplace(nil))
@@ -67,7 +67,6 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertTrue(snapshot(at: 60).shouldReplace(first))
         XCTAssertTrue(snapshot(at: -1).shouldReplace(first))
         XCTAssertTrue(snapshot(connectionID: "computer-2").shouldReplace(first))
-        XCTAssertTrue(state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now) { _ in "alerting" }.shouldReplace(first))
 
         let index = try XCTUnwrap(state.bots.firstIndex { $0.id == "bot-ask-new" })
         state.bots[index].name = "Renamed"
@@ -99,9 +98,9 @@ final class WidgetSnapshotTests: XCTestCase {
         // Room identity equality intentionally ignores the selected thread;
         // the widget's deep link must not inherit that shortcut.
         var room = try XCTUnwrap(state.rooms.first)
-        let oldRow = WidgetSnapshot.Row(chat: .room(room), kind: .working, line: "Working", card: nil, face: "idle", since: nil)
+        let oldRow = WidgetSnapshot.Row(chat: .room(room), kind: .working, line: "Working", card: nil, since: nil)
         room.threadId = "new-room-thread"
-        let newRow = WidgetSnapshot.Row(chat: .room(room), kind: .working, line: "Working", card: nil, face: "idle", since: nil)
+        let newRow = WidgetSnapshot.Row(chat: .room(room), kind: .working, line: "Working", card: nil, since: nil)
         XCTAssertEqual(oldRow, newRow)
         XCTAssertTrue(WidgetSnapshot(writtenAt: now, connectionID: "computer-1", rows: [newRow])
             .shouldReplace(WidgetSnapshot(writtenAt: now, connectionID: "computer-1", rows: [oldRow])))
@@ -110,8 +109,8 @@ final class WidgetSnapshotTests: XCTestCase {
     func testAWorkingLineAloneWaitsItsIntervalAndEverythingElsePublishesAtOnce() throws {
         var state = try hydrated
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        func snapshot(at offset: TimeInterval, face: String = "idle") -> WidgetSnapshot {
-            state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(offset)) { _ in face }
+        func snapshot(at offset: TimeInterval) -> WidgetSnapshot {
+            state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(offset))
         }
         state.streaming["t-busy"] = "Reading the schema"
         let first = snapshot(at: 0)
@@ -128,18 +127,17 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertFalse(snapshot(at: WidgetSnapshot.renewalInterval - 0.1).shouldReplace(first, workingLineInterval: 600))
 
         // While narration is held, anything else still goes in its window.
-        XCTAssertTrue(snapshot(at: 0.4, face: "alerting").shouldReplace(first), "a face change")
-        XCTAssertTrue(state.widgetSnapshot(connectionID: "computer-2", detail: .full, now: now.addingTimeInterval(0.4)) { _ in "idle" }
+        XCTAssertTrue(state.widgetSnapshot(connectionID: "computer-2", detail: .full, now: now.addingTimeInterval(0.4))
             .shouldReplace(first), "another computer")
         var changed = state
         let busy = try XCTUnwrap(changed.bots.firstIndex { $0.id == "bot-busy" })
         changed.bots[busy].tasks?[0].busy = false
         changed.bots[busy].tasks?[0].activity = "waiting-on-you"
-        XCTAssertTrue(changed.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.4)) { _ in "idle" }
+        XCTAssertTrue(changed.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.4))
             .shouldReplace(first), "the bot stopped to ask")
         changed = state
         changed.bots[busy].tasks?[0].busy = false
-        XCTAssertTrue(changed.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.4)) { _ in "idle" }
+        XCTAssertTrue(changed.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.4))
             .shouldReplace(first), "the bot finished")
         changed = state
         let idle = try XCTUnwrap(changed.bots.firstIndex { $0.id == "bot-idle" })
@@ -150,20 +148,20 @@ final class WidgetSnapshotTests: XCTestCase {
             return task
         }
         XCTAssertGreaterThan(
-            changed.widgetSnapshot(connectionID: "computer-1", detail: .full) { _ in "idle" }.rows.count, first.rows.count
+            changed.widgetSnapshot(connectionID: "computer-1", detail: .full).rows.count, first.rows.count
         )
-        XCTAssertTrue(changed.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.4)) { _ in "idle" }
+        XCTAssertTrue(changed.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.4))
             .shouldReplace(first), "another bot started")
         changed = state
         changed.bots[busy].name = "Renamed"
-        XCTAssertTrue(changed.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.4)) { _ in "idle" }
+        XCTAssertTrue(changed.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.4))
             .shouldReplace(first), "a rename")
 
         // Only a working row's line is narration: an ask's line is the
         // question, a finished chat's is its reply.
         for kind in [ChatUpdate.Kind.needsYou, .toReview] {
             let row = try XCTUnwrap(first.rows.first { $0.kind == kind })
-            let edited = WidgetSnapshot.Row(chat: row.chat, kind: kind, line: row.line + " (edited)", card: row.card, face: row.face, since: row.since)
+            let edited = WidgetSnapshot.Row(chat: row.chat, kind: kind, line: row.line + " (edited)", card: row.card, since: row.since)
             let rows = first.rows.map { $0.chat.threadId == row.chat.threadId ? edited : $0 }
             XCTAssertTrue(WidgetSnapshot(writtenAt: now.addingTimeInterval(0.4), connectionID: "computer-1", rows: rows, detail: first.detail)
                 .shouldReplace(first), "\(kind) line change")
@@ -179,10 +177,10 @@ final class WidgetSnapshotTests: XCTestCase {
         var state = try hydrated
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         state.streaming["t-busy"] = "Reading the schema"
-        let first = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now) { _ in "idle" }
+        let first = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now)
         state.streaming["t-busy"]? += " and the migrations"
-        let narrated = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(1)) { _ in "idle" }
-        let unchanged = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(2)) { _ in "idle" }
+        let narrated = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(1))
+        let unchanged = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(2))
         let completed = expectation(description: "paced, then exact")
         completed.expectedFulfillmentCount = 4
         writer.publish(first) { changed in
@@ -206,12 +204,10 @@ final class WidgetSnapshotTests: XCTestCase {
         wait(for: [completed], timeout: 5)
     }
 
-    func testRowsMirrorUpdatesOneToOneWithFacesResolvedAtWriteTime() throws {
+    func testRowsMirrorUpdatesOneToOne() throws {
         let state = try hydrated
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now) { chat in
-            "face-of-\(chat.threadId)"
-        }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now)
         XCTAssertEqual(snapshot.writtenAt, now)
         XCTAssertEqual(snapshot.connectionID, "computer-1")
         XCTAssertEqual(snapshot.rows.count, state.updates(detail: .full).count)
@@ -219,9 +215,6 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.rows.map(\.kind), state.updates(detail: .full).map(\.kind))
         XCTAssertEqual(snapshot.rows.map(\.line), state.updates(detail: .full).map(\.line))
         XCTAssertEqual(snapshot.rows.map(\.card), state.updates(detail: .full).map(\.card))
-        // The face is whatever the app resolved when it wrote — one per
-        // row, so the widget needs no live state to draw one.
-        XCTAssertEqual(snapshot.rows.map(\.face), state.updates(detail: .full).map { "face-of-\($0.chat.threadId)" })
     }
 
     func testSkillRequestRowsKeepTheCardButOfferNoQuickAnswers() throws {
@@ -244,7 +237,7 @@ final class WidgetSnapshotTests: XCTestCase {
             warnings: [],
             createdAt: 20
         )
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full) { _ in "idle" }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full)
         let row = try XCTUnwrap(snapshot.rows.first { $0.chat.threadId == "t-ask-old" })
         // The ask stays visible — a SKILL.md must be read in the chat
         // before it enables anything — but no compact surface may grow an
@@ -255,7 +248,7 @@ final class WidgetSnapshotTests: XCTestCase {
 
     func testLiveAsksCarryTheirOptionsAndNothingElseDoes() throws {
         let state = try hydrated
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full) { _ in "idle" }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full)
         XCTAssertEqual(snapshot.rows.first { $0.chat.threadId == "t-ask-new" }?.answerOptions, ["Ship it", "Hold"])
         XCTAssertEqual(snapshot.rows.first { $0.chat.threadId == "t-ask-old" }?.answerOptions, ["Go", "Stop"])
         // Working, to-review, and room rows are not asks; waiting-on-you
@@ -288,7 +281,7 @@ final class WidgetSnapshotTests: XCTestCase {
         let state = try hydrated
         let began = Date(timeIntervalSince1970: 1_700_000_100)
         var stamped = false
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: began) { _ in "idle" } since: { _ in
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: began) { _ in
             stamped = true
             return began
         }
@@ -297,7 +290,7 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.rows.map(\.since), snapshot.rows.map { _ in began })
         XCTAssertTrue(stamped)
 
-        let unstamped = state.widgetSnapshot(connectionID: "computer-1", detail: .full) { _ in "idle" }
+        let unstamped = state.widgetSnapshot(connectionID: "computer-1", detail: .full)
         XCTAssertEqual(unstamped.rows.map(\.since), snapshot.rows.map { _ in nil })
     }
 
@@ -335,7 +328,7 @@ final class WidgetSnapshotTests: XCTestCase {
 
         // Seeding from the last snapshot carries elapsed time across a
         // relaunch — and ignores rows that never had a stamp.
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: began) { _ in "idle" }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: began)
         var seeded = WidgetSinceClock(seed: snapshot)
         XCTAssertEqual(seeded.stamp(for: askChat, kind: .needsYou, at: returned), returned)
 
@@ -343,7 +336,7 @@ final class WidgetSnapshotTests: XCTestCase {
             connectionID: "computer-1",
             detail: .full,
             now: began
-        ) { _ in "idle" } since: { update in
+        ) { update in
             update.chat.threadId == "t-ask-new" ? began : nil
         })
         XCTAssertEqual(reseeded.stamp(for: askChat, kind: .needsYou, at: returned), began)
@@ -355,7 +348,7 @@ final class WidgetSnapshotTests: XCTestCase {
     func testAnswerableCardMatchesTheRenderedPill() throws {
         let state = try hydrated
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now) { _ in "idle" }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now)
 
         // The exact pill a widget rendered: same thread, same request,
         // an offered option, the same card kind.
@@ -374,7 +367,7 @@ final class WidgetSnapshotTests: XCTestCase {
 
     func testAnswerableCardRejectsEveryMismatchWithTheRenderedPill() throws {
         let state = try hydrated
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full) { _ in "idle" }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full)
 
         // Wrong thread: a working chat has no ask to answer.
         XCTAssertNil(
@@ -398,7 +391,7 @@ final class WidgetSnapshotTests: XCTestCase {
     func testAnswerableCardExpiresSoAStalePillCannotAnswer() throws {
         let state = try hydrated
         let written = Date(timeIntervalSince1970: 1_700_000_000)
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: written) { _ in "idle" }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: written)
 
         // Ten minutes is still the snapshot's moment; ten minutes and a
         // tick is history the chat may already have moved past.
@@ -419,7 +412,7 @@ final class WidgetSnapshotTests: XCTestCase {
     func testAnswerableCardRefusesAnsweredDismissedAndSkillRequests() throws {
         var state = try hydrated
         func snapshot() -> WidgetSnapshot {
-            state.widgetSnapshot(connectionID: "computer-1", detail: .full) { _ in "idle" }
+            state.widgetSnapshot(connectionID: "computer-1", detail: .full)
         }
         let index = try XCTUnwrap(
             state.messages["t-ask-new"]?.firstIndex { $0.card?.requestId == "req-new" }
@@ -464,7 +457,7 @@ final class WidgetSnapshotTests: XCTestCase {
     func testRemovingRowDropsTheAnsweredAskAndKeepsTheRestAsWritten() throws {
         let state = try hydrated
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now) { _ in "idle" }
+        let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now)
 
         let after = snapshot.removingRow(answeredInThread: "t-ask-new")
         XCTAssertFalse(after.rows.contains { $0.chat.threadId == "t-ask-new" })
@@ -488,9 +481,9 @@ final class WidgetSnapshotTests: XCTestCase {
         let writer = WidgetSnapshotWriter(store: store)
         let state = try hydrated
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let first = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now) { _ in "idle" }
-        let duplicate = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.001)) { _ in "idle" }
-        let paired = state.widgetSnapshot(connectionID: "computer-2", detail: .full, now: now) { _ in "idle" }
+        let first = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now)
+        let duplicate = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now.addingTimeInterval(0.001))
+        let paired = state.widgetSnapshot(connectionID: "computer-2", detail: .full, now: now)
         let completed = expectation(description: "ordered writes")
         completed.expectedFulfillmentCount = 4
         writer.publish(first) { changed in
@@ -527,7 +520,7 @@ final class WidgetSnapshotTests: XCTestCase {
         try Data("blocked".utf8).write(to: directory)
         let store = WidgetSnapshotStore(directory: directory)
         let writer = WidgetSnapshotWriter(store: store)
-        let snapshot = try hydrated.widgetSnapshot(connectionID: "computer-1", detail: .full) { _ in "idle" }
+        let snapshot = try hydrated.widgetSnapshot(connectionID: "computer-1", detail: .full)
         let completed = expectation(description: "retry after failed write")
         completed.expectedFulfillmentCount = 2
         writer.publish(snapshot) { changed in
@@ -559,7 +552,7 @@ final class WidgetSnapshotTests: XCTestCase {
             connectionID: "computer-1",
             detail: .full,
             now: Date(timeIntervalSince1970: 1_700_000_000)
-        ) { _ in "idle" }
+        )
         try store.write(first)
         XCTAssertEqual(store.read(), first)
 
@@ -567,7 +560,7 @@ final class WidgetSnapshotTests: XCTestCase {
             connectionID: "computer-2",
             detail: .full,
             now: Date(timeIntervalSince1970: 1_700_000_060)
-        ) { _ in "working" }
+        )
         try store.write(second)
         XCTAssertEqual(store.read(), second)
 
@@ -593,7 +586,7 @@ final class WidgetSnapshotTests: XCTestCase {
         // The widget's own background refresh cannot read the app's
         // settings; it reuses the one the app wrote with (MOCA-204).
         let state = try hydrated
-        let hidden = state.widgetSnapshot(connectionID: "computer-1", detail: .hidden) { _ in "idle" }
+        let hidden = state.widgetSnapshot(connectionID: "computer-1", detail: .hidden)
         XCTAssertEqual(hidden.detail, .hidden)
         XCTAssertEqual(hidden.removingRow(answeredInThread: "t-ask-new").detail, .hidden)
         let decoded = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(hidden))

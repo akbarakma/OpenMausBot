@@ -69,7 +69,7 @@ final class CompactSurfaceChurnTests: XCTestCase {
             guard millisecond % 400 == 0 else { continue }
             let now = start.addingTimeInterval(Double(millisecond) / 1000)
 
-            let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now) { _ in "working" }
+            let snapshot = state.widgetSnapshot(connectionID: "computer-1", detail: .full, now: now)
             let widgetWrote = snapshot.shouldReplace(written, workingLineInterval: widgetLineInterval)
             if widgetWrote {
                 written = snapshot
@@ -78,7 +78,7 @@ final class CompactSurfaceChurnTests: XCTestCase {
 
             var sent = Set<String>()
             for update in state.liveActivityUpdates(detail: .full) {
-                let content = BotActivityContent(update: update, face: "working", since: start)
+                let content = BotActivityContent(update: update, since: start)
                 guard pacer.decision(for: content, bot: update.chat.id, at: now) == .send else { continue }
                 pacer.record(content, bot: update.chat.id, at: now)
                 sent.insert(update.chat.id)

@@ -93,10 +93,7 @@ final class LiveActivityCoordinator {
             guard case let .bot(bot) = update.chat else { continue }
             wantedIds.insert(bot.id)
             if since[bot.id]?.kind != update.kind { since[bot.id] = (update.kind, now) }
-            let face = MausState.forBot(bot, last: state.lastVisibleMessage(forThread: bot.threadId))
-            let content = BotActivityAttributes.ContentState(
-                update: update, face: face.rawValue, since: since[bot.id]?.at ?? now
-            )
+            let content = BotActivityAttributes.ContentState(update: update, since: since[bot.id]?.at ?? now)
             switch pacer.decision(for: content, bot: bot.id, at: now) {
             case .unchanged:
                 continue

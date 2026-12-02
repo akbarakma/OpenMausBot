@@ -17,11 +17,10 @@ struct HomeRow: View, Equatable {
     /// The day the list drew on (`RosterDay.today`): "09:15" must still
     /// become "Yesterday" after midnight.
     let today: Date
-    let face: MausState
     let waiting: Bool
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.preview == rhs.preview && lhs.at == rhs.at && lhs.today == rhs.today && lhs.face == rhs.face
+        lhs.preview == rhs.preview && lhs.at == rhs.at && lhs.today == rhs.today
             && lhs.waiting == rhs.waiting && lhs.members == rhs.members && sameContent(lhs.chat, rhs.chat)
     }
 
@@ -50,7 +49,7 @@ struct HomeRow: View, Equatable {
                 if case .room = chat {
                     RoomFaces(members: members, size: 48)
                 } else {
-                    ChatAvatarView(chat: chat, size: 48, state: face, animated: face.showsActivity)
+                    ChatAvatarView(chat: chat, size: 48)
                 }
             }
             .accessibilityHidden(true)
@@ -116,13 +115,13 @@ struct RoomFaces: View {
     var body: some View {
         ZStack {
             if let first = members.first {
-                BotAvatarView(bot: first, size: size * 0.74, state: .happy, animated: false)
+                BotAvatarView(bot: first, size: size * 0.74)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                MausAvatar(color: fallbackColor, size: size, state: .happy, animated: false)
+                MausAvatar(color: fallbackColor, size: size)
             }
             if members.count > 1 {
-                BotAvatarView(bot: members[1], size: size * 0.62, state: .happy, animated: false)
+                BotAvatarView(bot: members[1], size: size * 0.62)
                     .padding(1.5)
                     .background(Circle().fill(ChatBackdrop.screenFill(stored: chatBackdropRaw, scheme: colorScheme)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -164,7 +163,6 @@ struct FavoritesBlock: View {
     @AppStorage(PrefKey.chatBackdrop) private var chatBackdropRaw = ChatBackdrop.fallback.rawValue
     let chief: Bot?
     let pinned: [Bot]
-    let face: (Bot) -> MausState
     let open: (Bot) -> Void
     let menu: (Bot) -> AnyView
 
@@ -231,8 +229,7 @@ struct FavoritesBlock: View {
     }
 
     private func faceView(_ bot: Bot, size: CGFloat) -> some View {
-        let state = face(bot)
-        return BotAvatarView(bot: bot, size: size, state: state, animated: state.showsActivity)
+        BotAvatarView(bot: bot, size: size)
             .overlay(alignment: .topTrailing) {
                 if bot.unread == true && bot.busy != true {
                     Circle()
@@ -332,7 +329,7 @@ struct ReorderSheet: View {
                         ForEach(pinned) { item in
                             HStack(spacing: 12) {
                                 if let bot = item.bot {
-                                    BotAvatarView(bot: bot, size: 28, state: .idle, animated: false)
+                                    BotAvatarView(bot: bot, size: 28)
                                 }
                                 Text(verbatim: item.title)
                             }

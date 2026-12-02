@@ -876,7 +876,7 @@ struct ChatView: View {
                 IslandShell(expanded: islandExpanded, expandedSize: CGSize(width: islandSide, height: islandSide)) {
                     Color.clear
                 }
-                ChatAvatarView(chat: current, size: faceSize, state: MausState.forChat(current, in: session.state), animated: true, trails: islandExpanded, comets: islandExpanded)
+                ChatAvatarView(chat: current, size: faceSize)
                     .offset(x: headerFaceOffset * (1 - facePhase), y: faceCentre - faceSize / 2)
             }
             .frame(maxWidth: .infinity, alignment: .top)
@@ -909,7 +909,7 @@ struct ChatView: View {
                         .font(.system(size: 15))
                         .foregroundStyle(Color.secondary)
                 } else {
-                    ChatAvatarView(chat: current, size: 56, state: MausState.forChat(current, in: session.state), animated: false)
+                    ChatAvatarView(chat: current, size: 56)
                     Text("No messages yet")
                         .font(.system(size: 17, weight: .semibold))
                     Text(current.busy ? "\(current.name) is working on it." : "Say hi to \(current.name).")
@@ -1258,9 +1258,8 @@ struct ChatView: View {
     /// The chat's face and name. A bot's opens its settings, where its
     /// threads are too.
     @ViewBuilder private var identityPill: some View {
-        let face = MausState.forChat(current, in: session.state)
         let label = HStack(spacing: 8) {
-            ChatAvatarView(chat: current, size: Self.headerFaceSize, state: face, animated: face.showsActivity)
+            ChatAvatarView(chat: current, size: Self.headerFaceSize)
                 .opacity(islandVisible ? 0 : 1)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { faceMidX = $0 }
             Text(current.name)

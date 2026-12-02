@@ -3,7 +3,6 @@ import Foundation
 /// Mutable Live Activity state shared by the app and widget. An activity is
 /// per bot, but its current request may belong to any of that bot's threads.
 public struct BotActivityContent: Codable, Hashable, Sendable {
-    public var face: String
     public var kind: String
     public var headline: String
     public var line: String
@@ -16,7 +15,6 @@ public struct BotActivityContent: Codable, Hashable, Sendable {
     public var since: Date
 
     public init(
-        face: String,
         kind: String,
         headline: String,
         line: String,
@@ -24,7 +22,6 @@ public struct BotActivityContent: Codable, Hashable, Sendable {
         card: OptionCard?,
         since: Date
     ) {
-        self.face = face
         self.kind = kind
         self.headline = headline
         self.line = line

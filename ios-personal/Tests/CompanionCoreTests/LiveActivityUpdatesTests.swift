@@ -78,9 +78,9 @@ final class LiveActivityUpdatesTests: XCTestCase {
 
     // MARK: - Pacing
 
-    private func working(_ line: String, face: String = "working", threadId: String = "t-busy") -> BotActivityContent {
+    private func working(_ line: String, threadId: String = "t-busy") -> BotActivityContent {
         BotActivityContent(
-            face: face, kind: "working", headline: "Wren is working", line: line,
+            kind: "working", headline: "Wren is working", line: line,
             threadId: threadId, card: nil, since: Date(timeIntervalSince1970: 0)
         )
     }
@@ -93,18 +93,17 @@ final class LiveActivityUpdatesTests: XCTestCase {
         let updates = state.liveActivityUpdates(detail: .full)
 
         let ask = try XCTUnwrap(updates.first { $0.chat.threadId == "t-ask-new" })
-        let asking = BotActivityContent(update: ask, face: "curious", since: since)
+        let asking = BotActivityContent(update: ask, since: since)
         XCTAssertEqual(asking.kind, "needsYou")
         XCTAssertEqual(asking.headline, "Pesto needs you")
         XCTAssertEqual(asking.line, "All gates are green on the fork")
         XCTAssertEqual(asking.threadId, "t-ask-new")
         XCTAssertEqual(asking.requestId, "req-new")
         XCTAssertEqual(asking.options, ["Ship it", "Hold"])
-        XCTAssertEqual(asking.face, "curious")
         XCTAssertEqual(asking.since, since)
 
         let busy = try XCTUnwrap(updates.first { $0.chat.threadId == "t-busy" })
-        let working = BotActivityContent(update: busy, face: "working", since: since)
+        let working = BotActivityContent(update: busy, since: since)
         XCTAssertEqual(working.kind, "working")
         XCTAssertEqual(working.headline, "Wren is working")
         XCTAssertEqual(working.line, busy.line)
@@ -141,11 +140,10 @@ final class LiveActivityUpdatesTests: XCTestCase {
 
         let card = OptionCard(title: "Run shell?", subtitle: "echo hello", options: ["Allow", "Deny"], requestId: "request", tool: "shell")
         let ask = BotActivityContent(
-            face: "curious", kind: "needsYou", headline: "Wren needs you", line: "echo hello",
+            kind: "needsYou", headline: "Wren needs you", line: "echo hello",
             threadId: "t-busy", card: card, since: soon
         )
         XCTAssertEqual(pacer.decision(for: ask, bot: "bot-busy", at: soon), .send, "an ask")
-        XCTAssertEqual(pacer.decision(for: working("Reading", face: "alerting"), bot: "bot-busy", at: soon), .send, "a failed tool's face")
         XCTAssertEqual(pacer.decision(for: working("Reading", threadId: "t-other"), bot: "bot-busy", at: soon), .send, "another thread")
         XCTAssertEqual(pacer.decision(for: working("Reading the schema", threadId: "t-other"), bot: "bot-busy", at: soon), .send)
 

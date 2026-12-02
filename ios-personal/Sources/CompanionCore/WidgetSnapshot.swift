@@ -3,10 +3,8 @@
 // The widget extension is a separate process on a system-budgeted timeline,
 // so it cannot subscribe to the session. Instead the app publishes the same
 // `updates` the pill reads — one Codable file in the App Group — and the
-// widgets read it back exactly as written. The face is resolved at write
-// time into a plain string because the widget has no state to resolve it
-// from; `writtenAt` is what lets a widget say how old it is instead of
-// pretending the last write is current.
+// widgets read it back exactly as written. `writtenAt` is what lets a widget
+// say how old it is instead of pretending the last write is current.
 import Foundation
 
 /// The snapshot a home-screen widget renders: the updates the app had when
@@ -19,9 +17,6 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         public let line: String
         /// The ask to answer, when `kind == .needsYou`.
         public let card: OptionCard?
-        /// The mascot face the app had resolved for this chat, as its raw
-        /// name — precomputed so the widget needs no live state to draw.
-        public let face: String
         /// When this chat's current kind began, when the writer knew — the
         /// elapsed clock a per-chat widget renders. The derivation stamps it
         /// through a closure so the timing rule can live where the timing
@@ -44,7 +39,6 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             chat == other.chat
                 && kind == other.kind
                 && card == other.card
-                && face == other.face
                 && since == other.since
                 && chat.threadId == other.chat.threadId
                 && chat.name == other.chat.name
@@ -84,7 +78,7 @@ extension WidgetSnapshot {
     public static let workingLineInterval: TimeInterval = 30
 
     /// Payload changes publish immediately — a new ask, a kind change, a
-    /// chat arriving or leaving, a rename, a colour, a face, another
+    /// chat arriving or leaving, a rename, a colour, another
     /// computer. The one exception is a working row whose line alone
     /// moved: that is narration, and it waits for `workingLineInterval`.
     /// An unchanged live view only renews once a minute, without changing
@@ -174,14 +168,11 @@ extension WidgetSnapshot {
 
 extension CompanionState {
     /// Freezes the current `updates` for the widget extension, one row per
-    /// update. `face` resolves each chat's mascot at write time — a closure
-    /// because the mascot tables live in the app target, above Core; the
-    /// widget only ever sees the resulting string.
+    /// update.
     public func widgetSnapshot(
         connectionID: String,
         detail: ActivityDetail,
         now: Date = Date(),
-        face: (Chat) -> String,
         since: (ChatUpdate) -> Date? = { _ in nil }
     ) -> WidgetSnapshot {
         WidgetSnapshot(
@@ -210,7 +201,6 @@ extension CompanionState {
                     kind: update.kind,
                     line: update.line,
                     card: update.card,
-                    face: face(update.chat),
                     since: since(update)
                 )
             },

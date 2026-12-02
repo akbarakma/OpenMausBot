@@ -55,11 +55,11 @@ struct BotActivityWidget: Widget {
                     }
                 }
             } compactLeading: {
-                MausFaceStill(color: context.attributes.color, state: MausState(rawValue: context.state.face) ?? .idle, size: 24, faceColor: context.attributes.faceColor, trails: true)
+                MausAvatar(color: context.attributes.color, size: 24, faceColor: context.attributes.faceColor)
             } compactTrailing: {
                 compactTrailing(context)
             } minimal: {
-                MausFaceStill(color: context.attributes.color, state: MausState(rawValue: context.state.face) ?? .idle, size: 22, faceColor: context.attributes.faceColor, trails: true)
+                MausAvatar(color: context.attributes.color, size: 22, faceColor: context.attributes.faceColor)
             }
             .keylineTint(MausPalette.color(context.attributes.color))
         }
@@ -162,10 +162,9 @@ private struct AnswerButtons: View {
     }
 }
 
-/// The face with comets around it and a rainbow ring filling up behind it.
-/// The system renders a snapshot, so the comets are a frame — a different
-/// one each update — and the ring is a timer-driven `ProgressView`, which is
-/// the one kind of motion iOS keeps animating in a Live Activity on its own.
+/// The face with a rainbow ring filling up behind it. The ring is a
+/// timer-driven `ProgressView`, the one kind of motion iOS keeps animating in
+/// a Live Activity on its own.
 private struct OrbitingFace: View {
     let context: ActivityViewContext<BotActivityAttributes>
     let size: CGFloat
@@ -179,7 +178,7 @@ private struct OrbitingFace: View {
                     Color(hex: "#FACC15"), Color(hex: "#FB923C"), Color(hex: "#F43F5E"), Color(hex: "#A855F7"),
                 ], center: .center))
                 .frame(width: size + 4, height: size + 4)
-            MausFaceStill(color: context.attributes.color, state: MausState(rawValue: context.state.face) ?? .idle, size: size, faceColor: context.attributes.faceColor, trails: true, comets: true, at: Date())
+            MausAvatar(color: context.attributes.color, size: size, faceColor: context.attributes.faceColor)
         }
     }
 }
