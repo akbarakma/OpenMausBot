@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { PERSONAL_APP_NAME } from "../electron/personal-ui.mjs";
 
-const PERSONAL_APP_ID = "com.akbarakma.openmausbot.personal";
+const PERSONAL_APP_ID = "com.akbarakma.mausbot";
 const INSTALLED = `/Applications/${PERSONAL_APP_NAME}.app`;
 const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,7 +47,7 @@ Object.assign(config, {
 });
 config.directories = { ...config.directories, output };
 config.mac = { ...config.mac, identity: null, extendInfo: { ...config.mac.extendInfo,
-  LSEnvironment: { MallocNanoZone: "0", OMB_DATA_DIR: path.join(homedir(), "Library/Application Support/OpenMausBot Personal Data"), OMB_WEBHOOK_PORT: "18800" },
+  LSEnvironment: { MallocNanoZone: "0", OMB_DATA_DIR: path.join(homedir(), `Library/Application Support/${PERSONAL_APP_NAME} Data`), OMB_WEBHOOK_PORT: "18800" },
   CFBundleURLTypes: [],
   OMBSourceCommit: commit,
 } };

@@ -3,7 +3,7 @@
 The development window renders this checkout's React UI and uses the saved
 Personal connection for its API requests. It starts Vite on loopback and runs
 no agent server, provider CLI, computer-control daemon, companion host, or
-binary updater. The installed Personal and official apps can stay open.
+binary updater. The installed MausBot app can stay open.
 
 ## Start and stop
 
@@ -26,8 +26,8 @@ Its Vite server and proxy connections close together.
 ## Profiles and authentication
 
 The development profile lives in
-`~/Library/Application Support/OpenMausBot Personal Dev`. It persists across
-launches and stays separate from `OpenMausBot Personal` and the official app.
+`~/Library/Application Support/MausBot Dev`. It persists across
+launches and stays separate from the installed `MausBot` profile.
 Native preferences are copied once from Personal. Later development preferences
 stay independent. No profile data belongs in this public repository.
 
@@ -127,7 +127,7 @@ sends no launch stages to PostHog.
 confirm that no `NodeService` helper runs and nothing listens on 8799 or 18800:
 
 ```sh
-ps -axo command | grep 'OpenMausBot Personal Helper.*NodeService' | grep -v grep
+ps -axo command | grep 'MausBot Helper.*NodeService' | grep -v grep
 lsof -nP -iTCP:8799 -iTCP:18800 -sTCP:LISTEN
 ```
 
@@ -141,11 +141,11 @@ corepack pnpm package:personal --install
 ```
 
 The script builds the UI, server and companion, packages the app as
-`com.akbarakma.openmausbot.personal` with no auto-update and no
+`com.akbarakma.mausbot`, named MausBot, with no auto-update and no
 `openmausbot://` link handling, and signs it ad hoc. With `--install` it
-replaces `/Applications/OpenMausBot Personal.app` and moves the previous copy to
-the Trash. Settings stay in `OpenMausBot Personal` under
-`~/Library/Application Support`. `OpenMausBot Personal Data` next to it holds
+replaces `/Applications/MausBot.app` and moves the previous copy to
+the Trash. Settings stay in `MausBot` under
+`~/Library/Application Support`. `MausBot Data` next to it holds
 only the app's lock file, because Personal runs no server. Without
 `--install` it only builds into `release/personal/<commit>/`.
 

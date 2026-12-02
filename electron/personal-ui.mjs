@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-export const PERSONAL_APP_NAME = "OpenMausBot Personal";
+export const PERSONAL_APP_NAME = "MausBot";
 
 const MIME = {
   ".html": "text/html",

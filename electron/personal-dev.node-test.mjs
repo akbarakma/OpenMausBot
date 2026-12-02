@@ -72,7 +72,7 @@ test("Personal configuration accepts HTTPS origins and rejects credential-bearin
 test("Personal setup selects the installed connection without importing identity or credentials", t => {
   const directory = mkdtempSync(path.join(tmpdir(), "personal-setup-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const profile = path.join(directory, "OpenMausBot Personal"); mkdirSync(profile);
+  const profile = path.join(directory, "MausBot"); mkdirSync(profile);
   writeFileSync(path.join(profile, "environments.json"), JSON.stringify({ activeId: "remote", environments: [{ id: "remote", kind: "remote", origin: "https://bots.example", name: "My server", color: "blue" }] }));
   writeFileSync(path.join(profile, "desktop-prefs.json"), JSON.stringify({ analytics: false, windowFrame: false, installId: "private-identity", secret: "fixture-secret" }));
   const setup = personalSetup(directory);

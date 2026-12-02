@@ -23,7 +23,7 @@ Before starting Personal development or packaging, read
 - Defer release notifications until Akbar requests them.
 - Use isolated fixtures for development and verification; do not mutate live conversations or settings during tests.
 - When a check needs a real engine on bb-1, use only Test Bot 1 (DeepSeek) and Test Bot 3 (Haiku). Never test on Mira, Maui, Frosty or Kara.
-- Give the fork a separate app identity and profile before installing it alongside the official app.
+- The installed app is MausBot (`com.akbarakma.mausbot`), the only OpenMausBot app on mb-0. Do not install the official app there.
 - Disable upstream binary auto-updates or point them at this fork's releases before installing a custom build.
 - Installed Personal shows its bundled UI; bb-1 answers only API, stream, upload and WebSocket requests.
 - Build and install Personal with `corepack pnpm package:personal --install`; use `dev:personal` while editing.

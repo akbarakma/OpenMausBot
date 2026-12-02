@@ -46,13 +46,13 @@ test("Personal hides the menu items that open This computer", () => {
   const words = { "place.local": "This computer", "native.menu.connect": "Connect to a server…" };
   const t = key => words[key] ?? key;
   const item = (label, id, submenu) => ({ label, id, visible: true, ...(submenu ? { submenu: { items: submenu } } : {}) });
-  const menu = { items: [item("OpenMausBot Personal"), item("Server", undefined, [
+  const menu = { items: [item("MausBot"), item("Server", undefined, [
     item("This computer"), item("bb-1"), item("Connect to a server…"), item("Add Server from Copied Pairing Link…"),
     item("This computer", "workspace-local"), item("Work", "workspace-local-2"), item("New", "workspace-new-local"), item("Connect to a server…", "workspace-connect"),
   ])] };
   const shown = m => m.items.flatMap(i => (i.visible ? [i.label, ...(i.submenu ? shown(i.submenu) : [])] : []));
   assert.deepEqual(shown(personalMenu(official, structuredClone(menu), t)), shown(menu));
-  assert.deepEqual(shown(personalMenu(personal, menu, t)), ["OpenMausBot Personal", "Server", "bb-1", "Add Server from Copied Pairing Link…"]);
+  assert.deepEqual(shown(personalMenu(personal, menu, t)), ["MausBot", "Server", "bb-1", "Add Server from Copied Pairing Link…"]);
 });
 
 test("Personal cancels every request to a desktop server port", () => {

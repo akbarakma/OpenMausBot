@@ -8,17 +8,19 @@ import { createServer, loadConfigFromFile } from "vite";
 import { createDesktopPrefs, jsonFile, registerDesktopPrefs } from "./desktop-prefs.mjs";
 import { personalDevOptions, personalServerOrigin, personalSessionCookies, personalSetup } from "./personal-dev-config.mjs";
 import { createPersonalDevProxy, PERSONAL_DEV_HEADER } from "./personal-dev-proxy.mjs";
+import { PERSONAL_APP_NAME } from "./personal-ui.mjs";
 import { TRAFFIC_LIGHTS, windowBackground, windowChromeOptions } from "./window-chrome.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
 const { desktopCapabilities } = require("./capabilities.cjs");
 const { resolveWindowState } = require("./window-state.cjs");
+const DEV_NAME = `${PERSONAL_APP_NAME} Dev`;
 const values = personalDevOptions(process.argv.slice(2));
 const port = values.port;
-const profile = values.profile ?? path.join(app.getPath("appData"), "OpenMausBot Personal Dev");
+const profile = values.profile ?? path.join(app.getPath("appData"), DEV_NAME);
 mkdirSync(profile, { recursive: true, mode: 0o700 });
-app.setName("OpenMausBot Personal Dev");
+app.setName(DEV_NAME);
 app.setPath("userData", profile);
 app.setPath("sessionData", profile);
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -94,7 +96,7 @@ app.whenReady().then(async () => {
   const state = resolveWindowState(savedWindow, screen.getAllDisplays().map(display => display.workArea));
   window = new BrowserWindow({
     ...state.bounds, minWidth: 840, minHeight: 620,
-    title: `OpenMausBot Personal Dev · ${setup.name}`,
+    title: `${DEV_NAME} · ${setup.name}`,
     backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
     ...windowChromeOptions(process.platform, preferences.windowFrame()),
     webPreferences: {

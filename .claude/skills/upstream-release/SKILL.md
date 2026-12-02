@@ -201,8 +201,8 @@ answers. Stop only at step 4, for Akbar's OK.
    the log names a data file the old server cannot read. Report what
    happened. `openmausbot@<version>` from npm is the official package, the
    last fallback: it ignores the fork's server changes.
-9. **Install Personal:** run `corepack pnpm package:personal --install` and
-   confirm the running Personal window shows the change. If
+9. **Install MausBot:** run `corepack pnpm package:personal --install` and
+   confirm the running MausBot window shows the change. If
    `electron/resources/speech-helper.swift` changed between the tags, run
    `corepack pnpm build:speech` first: `package:personal` otherwise copies
    the old helper out of the installed app.

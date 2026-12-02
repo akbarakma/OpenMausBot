@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { PERSONAL_APP_NAME } from "./personal-ui.mjs";
 
 export function personalDevOptions(args) {
   const { values } = parseArgs({ args, options: {
@@ -24,7 +25,7 @@ export function personalServerOrigin(value, fixture = false) {
 }
 
 export function personalSetup(appData, override) {
-  const source = path.join(appData, "OpenMausBot Personal");
+  const source = path.join(appData, PERSONAL_APP_NAME);
   const environments = JSON.parse(readFileSync(path.join(source, "environments.json"), "utf8"));
   const selected = environments.environments?.find(entry => entry.id === environments.activeId && entry.kind !== "local");
   if (!override && !selected) throw new Error("Connect the installed Personal app to your server before starting development.");
