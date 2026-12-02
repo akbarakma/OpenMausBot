@@ -13,6 +13,8 @@ const alertSchema = z.object({
   title: z.string(),
   body: z.string().optional(),
   threadId: z.string().min(1),
+  botName: z.string().optional(),
+  groupId: z.string().optional(),
 });
 
 type Env = Record<string, string | undefined>;
@@ -33,10 +35,11 @@ function clip(text: string): string {
 export function ntfyMessage(notification: unknown, topic: string): NtfyMessage | null {
   const parsed = alertSchema.safeParse(notification);
   if (!parsed.success) return null;
-  const { kind, title, body, threadId } = parsed.data;
+  const { kind, title, body, threadId, botName, groupId } = parsed.data;
+  const chatTitle = kind === "done" && botName && !groupId ? botName : title;
   return {
     topic,
-    title: clip(title),
+    title: clip(chatTitle),
     message: clip(body ?? "") || clip(title),
     click: `openmausbot://chat/${encodeURIComponent(threadId)}`,
     priority: URGENT_KINDS.has(kind) ? 4 : 3,

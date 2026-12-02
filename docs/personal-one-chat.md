@@ -155,7 +155,8 @@ The iPhone app is signed with a free Apple ID, which cannot receive Apple push,
 so upstream's phone push never reaches it. With `OMB_NTFY_TOPIC` set, each
 approval, question, sign-in and finished reply is posted to that topic on
 ntfy.sh, and the ntfy app shows it. The alert holds the notification's title,
-the first 200 characters of its text, and `openmausbot://chat/<threadId>` as
+or only the bot's name for a finished reply outside a room, then the first
+200 characters of its text, and `openmausbot://chat/<threadId>` as
 its click link, so a tap opens the chat in MausBot. The server sends none while
 the iPhone app holds a live stream: a stream with a phone key and without the
 desktop's `window=1`. `OMB_NTFY_URL` replaces `https://ntfy.sh`. On bb-1 both

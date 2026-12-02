@@ -15,13 +15,20 @@ function recorder() {
 }
 
 describe("sendNtfy", () => {
-  it("publishes the title, the text and a link to the chat", async () => {
+  it("publishes a finished reply as the bot's name, the text and a link to the chat", async () => {
     const { calls, fetchImpl } = recorder();
     await sendNtfy({ notification: done, phoneLive: () => false, env, fetchImpl });
     expect(calls).toEqual([{
       url: "https://ntfy.sh",
-      body: { topic: "omb-test", title: "Scout finished", message: "Daily digest: 3 new leads.", click: "openmausbot://chat/th_a%2Fb", priority: 3 },
+      body: { topic: "omb-test", title: "Scout", message: "Daily digest: 3 new leads.", click: "openmausbot://chat/th_a%2Fb", priority: 3 },
     }]);
+  });
+
+  it("keeps the server's title for an ask and for a reply in a room", async () => {
+    const { calls, fetchImpl } = recorder();
+    await sendNtfy({ notification: { ...done, kind: "question", title: "Scout has a question" }, phoneLive: () => false, env, fetchImpl });
+    await sendNtfy({ notification: { ...done, groupId: "g1", title: "Scout in Standup finished" }, phoneLive: () => false, env, fetchImpl });
+    expect(calls.map((call) => (call.body as { title: string }).title)).toEqual(["Scout has a question", "Scout in Standup finished"]);
   });
 
   it("raises the priority of an approval and clips long text to 200 characters", async () => {
