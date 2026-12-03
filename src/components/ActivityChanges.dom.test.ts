@@ -64,6 +64,12 @@ it("opens on the bot's changes, with Undo beside a skill it edited, and keeps to
 
   flushSync(() => document.querySelector<HTMLButtonElement>("[data-activity-change-action]")!.click());
   await settle();
+  const dialog = document.querySelector('[role="alertdialog"]')!;
+  expect(dialog.textContent).toContain("Undo this change?");
+  expect(calls.some((call) => call.path.endsWith("/undo"))).toBe(false);
+  flushSync(() => [...dialog.querySelectorAll("button")].find((button) => button.textContent === "Undo")!.click());
+  await settle();
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   expect(calls.find((call) => call.path.endsWith("/undo"))).toEqual({ path: "/api/threads/main/undo", body: JSON.stringify({ requestId: "req-1" }) });
   expect(calls.filter((call) => call.path.startsWith("/api/bots/kara/activity"))).toHaveLength(2);
 
