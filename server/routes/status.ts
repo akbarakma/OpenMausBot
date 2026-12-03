@@ -1,4 +1,4 @@
-import { readBotActivity } from "../activity.ts";
+import { readBotActivity } from "../activity.ts"; import { withChangeRows } from "../personal-activity-changes.ts";
 import { activityCsv, activityEntries, flushAdminActivity, parseActivityWhat, readAdminActivityRange } from "../admin-activity.ts";
 import { loadBrand } from "../brand.ts";
 import { browserEngineStatus, ensureChrome, installAgentBrowserBinary, resolveAgentBrowserBinary } from "../browser-engine.ts";
@@ -23,7 +23,7 @@ import type { RequestAuth } from "../request-auth.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
 export interface StatusRouteDeps {
-  store: Pick<Store, "bot" | "bots" | "tasks" | "groupByThread">;
+  store: Pick<Store, "bot" | "bots" | "tasks" | "groupByThread" | "activePath">;
   cfg: AppConfig;
   staticDir: string | null;
   sharedWorkspaceFullAccessEnabled(): boolean;
@@ -242,7 +242,7 @@ export function createStatusRoutes(deps: StatusRouteDeps): RouteHandler {
       }
       const threadIds = [...new Set([bot.threadId, ...store.tasks(bot.id).map((task) => task.threadId)])].filter(shown);
       return json(res, 200, {
-        rows: readBotActivity({ dataDir: DATA_DIR, eventsDir: EVENTS_DIR, botId: bot.id, threadIds, limit: parsedLimit ?? 300 }),
+        rows: withChangeRows(readBotActivity({ dataDir: DATA_DIR, eventsDir: EVENTS_DIR, botId: bot.id, threadIds, limit: parsedLimit ?? 300 }), store, bot),
       });
     }
     return PASS;

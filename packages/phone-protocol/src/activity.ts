@@ -1,4 +1,6 @@
+import type { CheckBackLine } from "./check-back.ts";
 import type { ServerTextParams } from "./server-text.ts";
+import type { OptionCardData } from "./wire.ts";
 // The shape of one line in a bot's activity log, shared by the harness reader
 // and the panel that renders it.
 
@@ -37,4 +39,12 @@ export interface ActivityRow {
   summaryCode?: string;
   summaryParams?: ServerTextParams;
   outcome: ActivityOutcome;
+  /** With one chat: a change, check-back or side job that the bot's chat no longer shows as a line. */
+  change?: ActivityChange;
 }
+
+/** One line of the bot's main chat moved into its activity. A card's long texts are cut to keep the list small. */
+export type ActivityChange =
+  | { kind: "applied"; messageId: string; card: OptionCardData }
+  | { kind: "checkBack"; line: CheckBackLine }
+  | { kind: "sideJob"; threadId: string; title: string; ended: boolean; ok: boolean; detail: string };

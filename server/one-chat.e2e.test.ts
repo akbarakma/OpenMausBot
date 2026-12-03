@@ -28,6 +28,7 @@ it("keeps one chat per bot: a teammate's message, a side job and a webhook's run
         { key: "SIDE", match: ["SIDE-JOB"], steps: [{ tool: "start_thread", arguments: { title: "Ledger A", message: "SIDE-SELF: check ledger A" }, expectError: false }], reply: "SIDE: started the check." },
         { key: "MAIL", match: ["Triage the new mail"], reply: "MAIL: one mail needs your reply.", repeat: true },
         { key: "RECEIPTS", match: ["Check the stale receipts"], reply: "Checked 3 receipts.\nNOTHING NEW", repeat: true },
+        { key: "BURST", match: ["Count the burst"], delayMs: 2_000, reply: "NOTHING NEW", repeat: true },
       ] },
     }));
     const evidence = (): any[] => existsSync(`${planPath}.evidence.jsonl`)
@@ -107,7 +108,24 @@ it("keeps one chat per bot: a teammate's message, a side job and a webhook's run
     const quietRunId = (await quietFire.json() as { runId: string }).runId;
     await expect.poll(async () => ((await api("/api/routines")).runs as any[]).find((candidate) => candidate.id === quietRunId)?.report?.state, { timeout: 30_000 }).toBe("quiet");
     const quiet = ((await api(`/api/threads/${mira.activeTaskId}/messages`)).messages as any[]).filter((message) => message.automation?.runId === quietRunId);
-    expect(quiet).toEqual([expect.objectContaining({ role: "bot", kind: "text", text: "Nothing new", automation: expect.objectContaining({ quiet: true, name: "Stale receipt check" }) })]);
+    expect(quiet).toEqual([]);
+
+    const changes = ((await api(`/api/bots/${mira.id}/activity`, undefined)).rows as any[]).filter((row) => row.change);
+    expect(changes.map((row) => [row.change.kind, row.label]).reverse()).toEqual([["sideJob", "Started a side job: Ledger A"], ["sideJob", "Side job finished: Ledger A"]]);
+
+    const burst = await api("/api/webhooks", { name: "Burst check", prompt: "Count the burst.", botId: mira.id });
+    const deliveries: Array<{ status: number; runId?: string }> = [];
+    for (let i = 1; i <= 6; i++) {
+      const response = await fetch(burst.credential.url, { method: "POST", headers: { "content-type": "application/json", "idempotency-key": `burst-${i}` }, body: JSON.stringify({ mail: `burst-mail-${i}` }) });
+      deliveries.push({ status: response.status, ...(await response.json() as { runId?: string }) });
+    }
+    expect(deliveries.map((delivery) => delivery.status), "no delivery is refused for queue depth").toEqual(Array(6).fill(202));
+    const burstRuns = [...new Set(deliveries.map((delivery) => delivery.runId))];
+    expect(burstRuns.length, "later deliveries join a waiting run").toBeLessThan(6);
+    await expect.poll(async () => ((await api("/api/routines")).runs as any[]).filter((candidate) => burstRuns.includes(candidate.id)).map((candidate) => candidate.status), { timeout: 60_000 })
+      .toEqual(Array(burstRuns.length).fill("completed"));
+    const burstPrompts = evidence().filter((turn) => turn.planKey === "BURST").map((turn) => JSON.stringify(turn.prompt)).join("\n");
+    for (let i = 1; i <= 6; i++) expect(burstPrompts, `delivery ${i} reached a run`).toContain(`burst-mail-${i}`);
     expect(evidence().some((turn) => turn.planKey === undefined)).toBe(false);
   } finally {
     await session.close();

@@ -140,7 +140,7 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
 
 // A run's own system prompt says NOTHING NEW too, but instructions that name another empty reply win over it, and a
 // bot writing instructions skips a note on the instructions field.
-const QUIET_RUN = " When a run may find nothing worth telling the person, the instructions must say to reply only NOTHING NEW then: the chat shows that run as the automation's name and time alone. A run that replies anything else, such as \"nothing to report\" or \"OK\", posts it as a report.";
+const QUIET_RUN = " When a run may find nothing worth telling the person, the instructions must say to reply only NOTHING NEW, and the chat shows nothing for that run. A run that replies anything else, such as \"nothing to report\" or \"OK\", posts it as a report.";
 
 interface CatalogTool { name: string; description: string }
 
