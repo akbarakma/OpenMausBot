@@ -15,7 +15,7 @@ import type { Routine, RoutineManager } from "./routines.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./routes/table.ts";
 import { listTriggers, triggerTarget } from "./trigger-tools.ts";
 import { addressFor } from "./webhook-address.ts";
-import type { WebhookManager } from "./webhooks.ts";
+import type { WebhookManager } from "./webhooks.ts"; import { burstPending } from "./personal-webhook-burst.ts";
 
 type Bot = RosterMember & {
   color: string; composio?: boolean;
@@ -79,7 +79,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
       enqueue: (input) => deps.routines().enqueueWebhook(input),
       merge: (triggerId, eventId, sameConversation, merge) => deps.routines().mergeIntoQueuedRun(triggerId, eventId, sameConversation, merge),
       receipt: (triggerId, eventId) => deps.routines().webhookRunReceipt(triggerId, eventId),
-      pending: (triggerId) => deps.routines().activeWebhookRunCount(triggerId),
+      pending: (triggerId) => burstPending(deps.routines().activeWebhookRunCount(triggerId)),
       cancelQueued: (triggerId, message) => deps.routines().cancelQueuedWebhook(triggerId, message),
     },
     emit: deps.emit,
