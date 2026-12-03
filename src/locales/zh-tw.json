@@ -7021,7 +7021,7 @@
   "activity.panel.title": "活動",
   "activity.panel.reload": "重新載入活動",
   "activity.panel.close": "關閉活動",
-  "activity.panel.subtitle": "{name} 使用過的每個工具和請求過的每次核准，最新的在前。",
+  "activity.panel.subtitle": "{name} 自行做出的變更，以及用過的每個工具，最新的在前。",
   "activity.panel.error": "無法載入：{message}",
   "activity.panel.empty": "目前還沒有內容。{name} 執行工具或請求核准後，就會顯示在這裡。",
   "activity.panel.loading": "正在載入…",

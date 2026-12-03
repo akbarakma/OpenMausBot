@@ -6595,7 +6595,7 @@
   "activity.panel.title": "활동",
   "activity.panel.reload": "활동 새로고침",
   "activity.panel.close": "활동 닫기",
-  "activity.panel.subtitle": "{name}이(가) 쓴 모든 도구와 요청한 모든 승인이에요. 최신순으로 표시돼요.",
+  "activity.panel.subtitle": "{name}이(가) 스스로 바꾼 것과 쓴 모든 도구예요. 최신순으로 표시돼요.",
   "activity.panel.error": "불러오지 못했어요: {message}",
   "activity.panel.empty": "아직 없어요. {name}이(가) 도구를 실행하거나 승인을 요청하면 여기에 나타나요.",
   "activity.panel.loading": "불러오는 중…",

@@ -7,6 +7,8 @@ import type { RuntimeEvent } from "../../shared/runtime-events";
 import type { AppState, Bot } from "@/state/store";
 import { setLocale } from "@/lib/i18n";
 
+vi.mock("@/lib/one-chat", () => ({ ONE_CHAT: false, hiddenWork: () => false }));
+
 vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   ...await importOriginal<typeof import("./DesktopCapabilities")>(),
   useCaptionChrome: () => ({ padClass: undefined }),

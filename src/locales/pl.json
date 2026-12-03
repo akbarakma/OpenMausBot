@@ -6040,7 +6040,7 @@
   "activity.panel.title": "Aktywność",
   "activity.panel.reload": "Wczytaj ponownie aktywność",
   "activity.panel.close": "Zamknij aktywność",
-  "activity.panel.subtitle": "Wszystkie narzędzia użyte przez {name} i wszystkie prośby o zatwierdzenie — od najnowszych.",
+  "activity.panel.subtitle": "Zmiany, które {name} wprowadza samodzielnie, i wszystkie użyte narzędzia, od najnowszych.",
   "activity.panel.error": "Nie udało się wczytać: {message}",
   "activity.panel.empty": "Jeszcze nic. Gdy {name} uruchomi narzędzie lub poprosi o zatwierdzenie, pojawi się to tutaj.",
   "activity.panel.loading": "Ładowanie…",

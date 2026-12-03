@@ -10,10 +10,24 @@ below.
 - **Automations.** A routine's, webhook's or app event's run still happens in
   upstream's hidden run thread. Its report goes to the main chat. Upstream
   sent a webhook's and an app event's report to a "<name> · Results" chat.
-  A run that ends on `NOTHING NEW` leaves one post anyway, with the text
-  "Nothing new" and `automation.quiet`, so the person sees that it ran. The
-  bot's own session never reads that post, and it marks nothing unread and
-  sends no notification. Upstream writes nothing for such a run.
+  A run that ends on `NOTHING NEW` leaves nothing in the chat, as upstream's.
+  The Automations page row says "checked 2:55 PM, nothing new" for it. Older
+  "Nothing new" posts (`automation.quiet`) stay out of the bot's context and
+  every client hides them.
+- **Webhook bursts.** Upstream refuses a webhook's or app event's delivery
+  with 429 once it has 3 unfinished runs, so a sender that does not retry
+  loses it. With one chat, a delivery joins the webhook's run that has not
+  started yet, up to 20 events and 48,000 characters a run, as upstream's app
+  events already do, and is never refused for queue depth. A run waits while
+  its webhook already works on as many runs as "Unfinished tasks at once"
+  allows (3 unless set). `server/personal-webhook-burst.ts` holds this.
+- **Activity.** `GET /api/bots/<id>/activity` also lists, as rows with a
+  `change` field, the lines the main chat no longer shows: a change that
+  applied on its own (its card, long texts cut to 300 characters), a
+  check-back and a side job's start and end. `label` is a plain line for a
+  client that does not read `change`, such as the iPhone's overview.
+  `server/personal-activity-changes.ts` builds them from the main chat, at
+  most 200, beside upstream's tool rows.
 - **Bot to bot.** A message from another bot runs in one hidden thread per
   sender, upstream's "@sender · work" thread. The receiving bot's main chat
   gets one row for the message and one for its answer: "Message from Kara: …"
@@ -128,7 +142,12 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/drivers/agents-catalog.ts` | `oneChatTools` in `availableTools` |
 | `scripts/control-omb.ts` | the launcher's `oneChat` option |
 | `scripts/testing/control-omb-ui.ts` | `ui launch --one-chat`: a one-chat fixture whose fake engine reads `room-plan.json` in its data folder |
-| `server/automation-reports.ts` | with `oneChatOn()`, a quiet run is held like any report, and `write` appends its "Nothing new" post; `newestAutomationLines` skips a quiet post |
+| `server/automation-reports.ts` | `newestAutomationLines` skips an old quiet post |
+| `server/routines.ts` | `heldByBurst(this.runs, run)` in the `held` test of `tick` |
+| `server/index.ts` | `mergeWebhookDelivery` before `enqueueWebhook` and `burstPending` around `activeWebhookRunCount` in the `WebhookManager` options; `burstCaps` after `tieAutomationsToBots` |
+| `server/app-trigger-host.ts` | `burstPending` around the app triggers' `pending` count |
+| `server/routes/status.ts` | `withChangeRows` around `readBotActivity` in the bot activity route |
+| `packages/phone-protocol/src/activity.ts` | `ActivityRow.change` |
 | `server/delta-context.ts` | `isContextMessage` leaves out a post with `automation.quiet` |
 | `packages/phone-protocol/src/routine-run.ts` | `AutomationLine.quiet` |
 | `server/index.ts` | `autoCompactAt` after `nativeCompactTokens`: a turn's context reading carries `compactAt`, the point `compactBudget` gives, so the app can mark it. It is absent with `context.autoCompact` off |
@@ -206,23 +225,34 @@ Inbox closes.
   "Messaged Kara" or "Message from Kara", with Kara's face and no text.
   A click opens the exchange in a modal: both bots' messages, oldest first,
   with the time under each reply.
-- A side job shows one centered line when it ends: "Side job finished ·
-  Count again", "Side job failed" in red, or "Side job stopped". Its start
-  row and its result box are not drawn, because the bot says both in its own
-  words. `oneChatRow` in `src/lib/bot-exchange.ts` picks these rows and the
+- In hidden work, a side job shows one centered line when it ends: "Side job
+  finished · Count again", "Side job failed" in red, or "Side job stopped".
+  Its start row and its result box are not drawn, because the bot says both
+  in its own words. `oneChatRow` in `src/lib/bot-exchange.ts` picks these rows and the
   exchange rows; `OneChatLine` draws them.
-- A change a bot makes on its own shows as one centered line, such as "Test
+- A bot's main chat leaves four kinds of line to the Activity page
+  (`movedToActivity` in `src/components/moved-to-activity.ts`): a quiet run,
+  a change it made on its own, a check-back and a side job's rows. A teammate
+  exchange stays. Hidden work in the modal still shows every row. The iPhone
+  app hides the same four (`movedToActivity` in
+  `ios-personal/Sources/CompanionCore/OneChat.swift`), and its Home row and
+  update pill preview the last line the chat still shows.
+- The Activity page opens on Changes, with Tools and All beside it
+  (`src/components/ActivityChanges.tsx`). A change row offers Undo, or Cancel
+  for a wait, except a team setup, whose Undo deletes the bots it added, and
+  a department memory save. A pending check-back offers Cancel, and a side
+  job's row opens the job.
+- Where a change line is still drawn, in hidden work, it reads like "Test
   Bot 1 added a skill: browser-site-login", with no Undo, Cancel, Details or
-  Share. A stray click on Undo could delete bots a Chief just added. A click
-  on the line opens the place that holds the change: a skill's page, the
+  Share. A click on the line opens the place that holds the change: a skill's page, the
   Automations page, the Model card, Bot settings (with the Instructions
   editor when the instructions changed), or the team map for a team setup
   or a department memory save. A deleted skill, automation or bot, a wait
   and an app setting are plain text. A running wait shows its follow-up on
   hover; a person stops it by asking the bot, which has `cancel_wait`.
 - No centered line has a chevron.
-- A check-back is a centered line: "Will check back Fri 9:00 AM · Cancel", then "Checked back Fri 9:00 AM".
-  Hovering shows the bot's note.
+- Outside the main chat, a check-back is a centered line: "Will check back Fri 9:00 AM · Cancel", then
+  "Checked back Fri 9:00 AM". Hovering shows the bot's note.
 - "Messaged Kara" shows no hand-off status chip.
 - A run's post starts with the automation's line inside the post: an icon
   for what started it (webhook, clock, plug for an app event, hourglass for
@@ -293,6 +323,9 @@ Inbox closes.
 | `src/components/bot-panel/panel-link.ts`, `page-registry.ts`, `PanelShell.tsx` | a panel link may name one item (`detail`), so the panel opens on that skill |
 | `src/components/ThreadChip.tsx` | `oneChatRow` draws a bot exchange or side job row as `OneChatLine` |
 | `src/components/ChatView.tsx` | no message box and no note for hidden work in the fork panel; no Fork on a message; `AutomationHead` inside an automation's post, or above its copied card, in place of `AutomationCaption`; no run details bar; no model chip |
+| `src/components/ChatView.tsx` | `movedToActivity` filters the main chat's rows |
+| `src/components/ActivityPanel.tsx` | the Changes, Tools and All tabs and `ChangeLine` for a row with `change` |
+| `src/lib/automations.ts` | `statusLine` says "checked …, nothing new" for a quiet latest run |
 | `src/components/ChatMoreMenu.tsx` | no `new-thread`, `threads` and `start-fresh` items |
 | `src/components/SidebarBotMenu.tsx` | no thread items in Simple's bot menu |
 | `src/components/Sidebar.tsx` | no "New conversation with" in the + menu; no activity rows under a bot row, because a row switched the chat to a hidden thread (`Sidebar.one-chat.test.ts`) |

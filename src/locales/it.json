@@ -5920,7 +5920,7 @@
   "activity.panel.title": "Attività",
   "activity.panel.reload": "Ricarica l'attività",
   "activity.panel.close": "Chiudi l'attività",
-  "activity.panel.subtitle": "Ogni strumento usato da {name} e ogni approvazione che ha chiesto, prima le più recenti.",
+  "activity.panel.subtitle": "Cosa ha cambiato {name} da solo e ogni strumento che ha usato, prima i più recenti.",
   "activity.panel.error": "Impossibile caricare: {message}",
   "activity.panel.empty": "Ancora niente. Quando {name} usa uno strumento o chiede un'approvazione, compare qui.",
   "activity.panel.loading": "Caricamento…",

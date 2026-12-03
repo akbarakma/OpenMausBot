@@ -103,7 +103,7 @@ import { LiveCallBar } from "./LiveCallBar";
 import { LiveCallChip } from "./LiveCallPill";
 import { effectivePlace, toolPlace, type EffectivePlace } from "@/lib/place";
 import { cn } from "@/lib/cn";
-import { activeLocale, intlLocale, t } from "@/lib/i18n"; import { hiddenWork, ONE_CHAT } from "@/lib/one-chat";
+import { activeLocale, intlLocale, t } from "@/lib/i18n"; import { hiddenWork, ONE_CHAT } from "@/lib/one-chat"; import { movedToActivity } from "./moved-to-activity";
 import { COMPACT_BUBBLE } from "@/lib/compact-chip";
 import { groupTranscript, isStatusActivity, turnDurations, workedLabel } from "@/lib/activity-runs";
 import { StatusActivityRow } from "@/components/StatusActivityRow";
@@ -814,7 +814,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
   useChatFindShortcut(inForkPanel, state.forkPanelOpen, setFindOpen);
 
   const { messages: allMessages, activeLeafId } = bot;
-  const messages = useMemo(() => visibleMessages({ messages: allMessages, activeLeafId }), [allMessages, activeLeafId]), chatMessages = useMemo(() => chatActivityMessages(messages, advanced && !inForkPanel, activity, bot.pinnedMessageId), [advanced, inForkPanel, activity, messages, bot.pinnedMessageId]);
+  const messages = useMemo(() => visibleMessages({ messages: allMessages, activeLeafId }), [allMessages, activeLeafId]), chatMessages = useMemo(() => chatActivityMessages(messages, advanced && !inForkPanel, activity, bot.pinnedMessageId).filter((message) => inForkPanel || !movedToActivity(message, { id: profile.id, tasks: profile.tasks })), [advanced, inForkPanel, activity, messages, bot.pinnedMessageId, profile.id, profile.tasks]);
   const lookups = useMemo(() => transcriptLookups(allMessages, messages), [allMessages, messages]);
   const liveTools = useLiveToolIds(messages, bot);
   const recordedRun = useMemo(() => runSteps(messages, liveTools), [messages, liveTools]);

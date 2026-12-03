@@ -6843,7 +6843,7 @@
   "activity.panel.title": "アクティビティ",
   "activity.panel.reload": "アクティビティを再読み込み",
   "activity.panel.close": "アクティビティを閉じる",
-  "activity.panel.subtitle": "{name}が使用したすべてのツールと、求めたすべての承認を、新しい順に表示します。",
+  "activity.panel.subtitle": "{name}が自分で変更したことと、使用したすべてのツールを、新しい順に表示します。",
   "activity.panel.error": "読み込めませんでした：{message}",
   "activity.panel.empty": "まだありません。{name}がツールを実行するか承認を求めると、ここに表示されます。",
   "activity.panel.loading": "読み込み中…",

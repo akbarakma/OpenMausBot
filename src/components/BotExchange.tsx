@@ -26,7 +26,7 @@ const LINE = cn(LINE_SHAPE, "cursor-pointer transition-colors hover:bg-ink/[0.06
 type Dispatch = (action: Action) => void;
 
 // A line opens the place that holds what changed; a deleted thing, a wait or an app setting has no such place.
-function appliedTarget(card: OptionCardData): ((dispatch: Dispatch) => void) | undefined {
+export function appliedTarget(card: OptionCardData): ((dispatch: Dispatch) => void) | undefined {
   const skill = card.skillRequest;
   if (skill) return skill.action === "delete" ? undefined : (dispatch) => openBotSettings(dispatch, "skills", { botId: skill.botId, page: "skills", detail: skill.name });
   const automation = card.routineRequest ?? card.webhookRequest ?? card.appTriggerRequest;

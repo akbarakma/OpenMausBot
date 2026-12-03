@@ -7028,7 +7028,7 @@
   "activity.panel.title": "活动",
   "activity.panel.reload": "重新加载活动",
   "activity.panel.close": "关闭活动",
-  "activity.panel.subtitle": "{name} 用过的每个工具和请求过的每次批准，最新的在前。",
+  "activity.panel.subtitle": "{name} 自行做出的更改，以及用过的每个工具，最新的在前。",
   "activity.panel.error": "无法加载：{message}",
   "activity.panel.empty": "暂无内容。等 {name} 使用了工具或请求批准后，就会显示在这里。",
   "activity.panel.loading": "正在加载…",

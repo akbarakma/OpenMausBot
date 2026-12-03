@@ -217,6 +217,7 @@ describe("order and the grey line", () => {
     expect(statusLine(automation([run("completed", at(0, 9, 2))]), NOW)).toBe("On · last ran today 9:02 AM · next: Monday 9:00 AM");
     expect(statusLine(automation([]), NOW)).toBe("First run Monday 9:00 AM");
     expect(statusLine(automation([], { nextRunAt: at(1, 9) }), NOW)).toBe("First run tomorrow 9:00 AM");
+    expect(statusLine(automation([run("completed", at(0, 9, 2), { finishedAt: at(0, 9, 3), report: { state: "quiet" } })]), NOW)).toBe("On · checked today 9:03 AM, nothing new · next: Monday 9:00 AM");
     expect(statusLine(automation([], { enabled: false }), NOW)).toBe("Paused · hasn't run yet");
     expect(statusLine(automation([run("completed", at(-1, 9))], { enabled: false }), NOW)).toBe("Paused · last ran yesterday");
   });

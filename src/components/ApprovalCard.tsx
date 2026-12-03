@@ -225,6 +225,17 @@ export function appliedChange(card: OptionCardData, name: string): { line: strin
   return undefined;
 }
 
+function appliedOnItsOwn(card: OptionCardData, name: string) {
+  return card.autoApplied === true && card.answered === "allow" && !card.held ? appliedChange(card, name) : undefined;
+}
+
+/** The one line a change that applied on its own reads as, or null for a card that still asks something. */
+export function appliedLineText(card: OptionCardData, name: string): string | null {
+  const applied = appliedOnItsOwn(card, name);
+  if (!applied) return cardAutomation(card) ? t("approval.applied.automation.create", { name, title: card.appTriggerRequest?.undo?.name ?? card.title }) : null;
+  return card.undone && !applied.cancels ? `${applied.line} · ${t("approval.applied.undone")}` : applied.line;
+}
+
 function AppliedChangeLine({
   card,
   name,
@@ -458,10 +469,9 @@ export function ApprovalCard({
 }) {
   const card = message.card;
   if (!card) return null;
-  const applied = card.autoApplied === true && card.answered === "allow" && !card.held
-    ? appliedChange(card, bot?.name ?? t("approval.someone"))
-    : undefined;
-  if (ONE_CHAT && (applied || cardAutomation(card))) return <AppliedLine card={card} name={bot?.name ?? t("approval.someone")} line={!applied ? t("approval.applied.automation.create", { name: bot?.name ?? t("approval.someone"), title: card.appTriggerRequest?.undo?.name ?? card.title }) : card.undone && !applied.cancels ? `${applied.line} · ${t("approval.applied.undone")}` : applied.line} />;
+  const applied = appliedOnItsOwn(card, bot?.name ?? t("approval.someone"));
+  const line = ONE_CHAT && appliedLineText(card, bot?.name ?? t("approval.someone"));
+  if (line) return <AppliedLine card={card} name={bot?.name ?? t("approval.someone")} line={line} />;
   if (cardAutomation(card)) return <TriggerCard card={card} threadId={threadId} />; if (applied) return <AppliedChangeLine card={card} name={bot?.name ?? t("approval.someone")} originalName={message.from?.name} threadId={threadId} summary={applied} />;
   const settled = card.answered;
   const expired = card.expired === true || staleRoutineCard(card);

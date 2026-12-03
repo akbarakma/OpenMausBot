@@ -16,6 +16,8 @@ import {
 import { listenLiveFrames } from "@/lib/live-events";
 import { useActivityFocus } from "@/lib/activity-focus";
 import { t } from "@/lib/i18n";
+import { ONE_CHAT } from "@/lib/one-chat";
+import { ActivityTabs, ChangeLine, inActivityView, type ActivityView } from "./ActivityChanges";
 
 const LIMIT = 300;
 
@@ -140,7 +142,9 @@ export function ActivityList({ bot, toolbar, className, refresh = 0, dayBg = "bg
     };
   }, [threadIds, load]);
 
-  const days = useMemo(() => (rows ? groupActivityByDay(rows, new Date()) : []), [rows]);
+  const [view, setView] = useState<ActivityView>(ONE_CHAT ? "changes" : "all");
+  const shown = useMemo(() => rows?.filter((row) => inActivityView(row, view)) ?? null, [rows, view]);
+  const days = useMemo(() => (shown ? groupActivityByDay(shown, new Date()) : []), [shown]);
   const focus = useActivityFocus(bot.id);
   const list = useRef<HTMLDivElement>(null);
   const focused = (row: ActivityRow) => Boolean(focus?.turnId && row.turnId === focus.turnId && row.threadId === focus.threadId);
@@ -158,10 +162,11 @@ export function ActivityList({ bot, toolbar, className, refresh = 0, dayBg = "bg
     <>
       {toolbar(() => void load())}
       <div ref={list} className={className}>
+        {ONE_CHAT && <ActivityTabs view={view} onView={setView} />}
         {error && <div className="px-4 py-3 text-[13px] text-danger">{t("activity.panel.error", { message: error })}</div>}
-        {rows && rows.length === 0 && !error && (
+        {shown && shown.length === 0 && !error && (
           <div className="px-4 py-6 text-[13px] text-ink-secondary">
-            {t("activity.panel.empty", { name: bot.name })}
+            {t(view === "changes" ? "activity.panel.noChanges" : "activity.panel.empty", { name: bot.name })}
           </div>
         )}
         {!rows && !error && <div className="px-4 py-6 text-[13px] text-ink-secondary">{t("activity.panel.loading")}</div>}
@@ -170,9 +175,9 @@ export function ActivityList({ bot, toolbar, className, refresh = 0, dayBg = "bg
             <h3 className={cn("sticky top-0 px-4 pt-3 pb-1 text-[11px] font-semibold tracking-wide text-ink-secondary uppercase", dayBg)}>
               {day.label}
             </h3>
-            {day.rows.map((row) => (
-              <ActivityLine key={`${row.threadId}:${row.at}:${row.tool}:${row.requestId ?? ""}`} row={row} current={row.threadId === bot.threadId} focused={focused(row)} onJump={() => jump(row)} />
-            ))}
+            {day.rows.map((row) => row.change
+              ? <ChangeLine key={`${row.threadId}:${row.at}:change:${row.change.kind}:${row.requestId ?? row.label}`} row={row} change={row.change} bot={bot} onChanged={() => void load()} />
+              : <ActivityLine key={`${row.threadId}:${row.at}:${row.tool}:${row.requestId ?? ""}`} row={row} current={row.threadId === bot.threadId} focused={focused(row)} onJump={() => jump(row)} />)}
           </section>
         ))}
       </div>

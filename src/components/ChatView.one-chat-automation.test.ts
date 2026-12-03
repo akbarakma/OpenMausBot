@@ -79,11 +79,18 @@ describe("an automation's post in one chat", () => {
     expect(JSON.stringify(dispatch.mock.calls)).toContain("run-1-thread");
   });
 
-  it("draws a run with nothing new as its line alone", async () => {
-    await draw(transcript([{ id: "q1", parentId: "m2", role: "bot", kind: "text", text: "Nothing new", at: at(3), automation: line("run-1", { quiet: true }) }]));
-    expect(bubble("q1")?.contains(head("run-1"))).toBe(true);
-    expect(bubble("q1")?.textContent).not.toContain("Nothing new");
-    expect(document.querySelector('[data-mid="q1"] button[aria-haspopup="menu"]')).toBeNull();
+  it("leaves a quiet run, a change made without asking and a check-back to the Activity page", async () => {
+    await draw(transcript([
+      { id: "q1", parentId: "m2", role: "bot", kind: "text", text: "Nothing new", at: at(3), automation: line("run-1", { quiet: true }) },
+      { id: "s1", parentId: "q1", role: "bot", kind: "options", at: at(4), card: {
+        title: "Skill updated", subtitle: "", options: [], answered: "allow", autoApplied: true, requestId: "req-1",
+        skillRequest: { action: "update", name: "cloudflare-dns-management", botId: "bot" } as never,
+      } },
+      { id: "c1", parentId: "s1", role: "bot", kind: "activity", at: at(5), tool: { name: "check back", ok: true }, checkBack: { id: "cb", dueAt: at(60), status: "pending", note: "See the build" } },
+      { id: "t1", parentId: "c1", role: "bot", kind: "text", text: "Done.", at: at(6) },
+    ]));
+    for (const id of ["q1", "s1", "c1"]) expect(document.querySelector(`[data-mid="${id}"]`)).toBeNull();
+    expect(document.querySelector('[data-mid="t1"]')?.textContent).toContain("Done.");
   });
 
   it("says a run failed or needs the person in its line and colours the post's edge, and offers no run it cannot open", async () => {

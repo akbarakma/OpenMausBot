@@ -6130,7 +6130,7 @@
   "activity.panel.title": "Активность",
   "activity.panel.reload": "Обновить активность",
   "activity.panel.close": "Закрыть журнал активности",
-  "activity.panel.subtitle": "Все использованные инструментом {name} вызовы и все запрошенные подтверждения, от новых к старым.",
+  "activity.panel.subtitle": "Изменения от {name} без запроса и все использованные инструменты, от новых к старым.",
   "activity.panel.error": "Не удалось загрузить: {message}",
   "activity.panel.empty": "Пока ничего. Как только {name} запустит инструмент или запросит подтверждение, это появится здесь.",
   "activity.panel.loading": "Загрузка…",
