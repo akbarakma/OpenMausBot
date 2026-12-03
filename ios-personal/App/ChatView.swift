@@ -2580,14 +2580,15 @@ struct MessageRow: View, Equatable {
     @ViewBuilder
     private func automationPost(_ line: AutomationLine, _ presentation: MessagePresentation) -> some View {
         let tone = line.tone(card: message.card, answeredLater: answeredLater)
-        AutomationHeadView(line: line, at: message.date, tone: tone, run: automationRun, actions: actions)
-            .padding(.leading, 4)
-        if line.quiet != true {
+        let head = AutomationHeadView(line: line, at: message.date, tone: tone, run: automationRun, actions: actions)
+        if line.quiet == true {
+            head.padding(.leading, 4)
+        } else {
             HStack(alignment: .top, spacing: 6) {
                 if let tone {
                     Capsule().fill(tone.edge).frame(width: 3)
                 }
-                bubble(presentation)
+                TextBubble(message: message, presentation: presentation, context: context, tailed: endsRun, actions: actions, head: head)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -2673,6 +2674,7 @@ struct TextBubble: View {
     let context: TranscriptRowContext
     var tailed = true
     let actions: TranscriptActions
+    var head: AutomationHeadView?
 
     var body: some View {
         let mine = message.role == .user
@@ -2685,6 +2687,7 @@ struct TextBubble: View {
             if mine { Spacer(minLength: 56) }
 
             VStack(alignment: .leading, spacing: 4) {
+                if let head { head }
                 if let speaker, !mine {
                     Text(speaker.name)
                         .font(.system(size: 13, weight: .semibold))
