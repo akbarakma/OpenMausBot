@@ -237,6 +237,10 @@ Inbox closes.
   app hides the same four (`movedToActivity` in
   `ios-personal/Sources/CompanionCore/OneChat.swift`), and its Home row and
   update pill preview the last line the chat still shows.
+- `movedToActivity` on both apps also leaves out the prompt that a wait's
+  follow-up or a "when the usage limit resets" automation starts its turn
+  with: a user line with `automated` and no `peerAsk`. The bot keeps it in
+  its history, and the wait's card on Activity shows the follow-up.
 - The Activity page opens on Changes, with Tools and All beside it
   (`src/components/ActivityChanges.tsx`). A change row offers Undo, or Cancel
   for a wait, except a team setup, whose Undo deletes the bots it added, and

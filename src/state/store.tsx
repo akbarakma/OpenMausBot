@@ -147,6 +147,7 @@ export interface Message extends Pick<import("../../shared/wire").WireMessage, "
   sendId?: string;
   from?: { botId: string; name: string; color: MausColor };
   peerAsk?: { botId: string; name: string; unattended?: boolean };
+  automated?: boolean;
   roomRequest?: { id: string; phase: "request" | "result" };
   reactions?: import("../../shared/wire").WireMessage["reactions"];
   reaction?: string;
