@@ -164,6 +164,7 @@ struct AutomationHeadView: View {
     let tone: AutomationTone?
     let run: ThreadRef?
     let actions: TranscriptActions
+    var inBubble = false
 
     private var statusColor: Color {
         line.partial == true || tone == .asking ? .orange : tone == .failed ? .red : .secondary
@@ -189,8 +190,9 @@ struct AutomationHeadView: View {
         .font(.system(size: 12))
         .foregroundStyle(Color.secondary)
         .lineLimit(1)
-        .frame(minHeight: run == nil ? 20 : 32)
-        .contentShape(Rectangle())
+        // Inside a bubble the tap area grows past the label instead of padding the bubble's top.
+        .frame(minHeight: inBubble ? nil : run == nil ? 20 : 32)
+        .contentShape(Rectangle().inset(by: inBubble ? -10 : 0))
 
         if let run {
             Button { actions.openWork(.thread(run)) } label: { label }

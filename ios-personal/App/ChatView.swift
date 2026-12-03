@@ -2580,7 +2580,7 @@ struct MessageRow: View, Equatable {
     @ViewBuilder
     private func automationPost(_ line: AutomationLine, _ presentation: MessagePresentation) -> some View {
         let tone = line.tone(card: message.card, answeredLater: answeredLater)
-        let head = AutomationHeadView(line: line, at: message.date, tone: tone, run: automationRun, actions: actions)
+        let head = AutomationHeadView(line: line, at: message.date, tone: tone, run: automationRun, actions: actions, inBubble: line.quiet != true)
         if line.quiet == true {
             head.padding(.leading, 4)
         } else {
