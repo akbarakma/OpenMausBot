@@ -2,7 +2,7 @@
 //
 // The cache is only worth having if a kept line is always the line a fresh
 // fold would give, so every test here also checks it against
-// `rosterPreview(visibleTranscript(forThread:))`.
+// `rosterPreview(chatLines(forThread:))`.
 import XCTest
 @testable import CompanionCore
 
@@ -21,7 +21,7 @@ final class RosterPreviewCacheTests: XCTestCase {
     }
 
     private func fresh(_ state: CompanionState, _ threadId: String, _ detail: ActivityDetail) -> String {
-        rosterPreview(state.visibleTranscript(forThread: threadId), detail: detail)
+        rosterPreview(state.chatLines(forThread: threadId), detail: detail)
     }
 
     private func assertAgrees(

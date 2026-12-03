@@ -220,6 +220,7 @@ struct ChatView: View {
         let shown = messages.filter { message in
             !live.hiddenIds.contains(message.id)
                 && OneChatRow.of(message, threadId: threadId, bots: bots)?.isHidden != true
+                && !movedToActivity(message, threadId: threadId, bots: bots)
         }
         let snapshot = TranscriptSnapshot(
             messages: messages,

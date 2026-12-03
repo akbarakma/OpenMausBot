@@ -138,6 +138,6 @@ extension CompanionState {
 
     /// What the chat last said, read by the roster's rule.
     private func lastLine(threadId: String, detail: ActivityDetail) -> String {
-        rosterPreview(visibleTranscript(forThread: threadId), detail: detail)
+        rosterPreview(chatLines(forThread: threadId), detail: detail)
     }
 }

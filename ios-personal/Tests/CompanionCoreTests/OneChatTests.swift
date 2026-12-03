@@ -99,6 +99,47 @@ final class OneChatTests: XCTestCase {
         XCTAssertEqual(message.checkBack?.status, "pending")
     }
 
+    func testMainChatLeavesQuietRunsChangesCheckBacksAndSideJobsToActivity() throws {
+        var mira = bot("mira", main: "mira-main")
+        mira.tasks = [task("job", openedBy: "mira"), task("pair", openedBy: "kara")]
+        let bots = [mira, bot("kara", main: "kara-main")]
+        let moved = { (message: Message) in movedToActivity(message, threadId: "mira-main", bots: bots) }
+
+        let quiet = try JSONDecoder().decode(Message.self, from: Data("""
+        {"id":"q","role":"bot","kind":"text","at":1,"text":"Nothing new","automation":{"name":"Sweep","quiet":true}}
+        """.utf8))
+        let applied = try JSONDecoder().decode(Message.self, from: Data("""
+        {"id":"a","role":"bot","kind":"options","at":1,"card":{"title":"Skill updated","subtitle":"","options":[],"answered":"allow","autoApplied":true}}
+        """.utf8))
+        var asked = applied
+        asked.card?.autoApplied = nil
+        var checkBack = row(ref: nil)
+        checkBack.checkBack = CheckBackLine(id: "c", dueAt: 9, status: "pending")
+        let job = ThreadRef(botId: "mira", threadId: "job", title: "Draft invoice")
+        let exchange = row(ref: ThreadRef(botId: "mira", threadId: "pair", title: "@kara"), tool: "Message from Kara")
+
+        XCTAssertTrue(moved(quiet))
+        XCTAssertTrue(moved(applied))
+        XCTAssertTrue(moved(checkBack))
+        XCTAssertTrue(moved(row(ref: job, phase: "request")))
+        XCTAssertTrue(moved(row(ref: job, phase: "result", tool: "#Draft invoice replied")))
+        XCTAssertFalse(moved(asked))
+        XCTAssertFalse(moved(exchange))
+        XCTAssertFalse(movedToActivity(applied, threadId: "job", bots: bots))
+    }
+
+    func testARowMovedToActivityIsNeverTheChatsPreview() {
+        var state = CompanionState()
+        state.bots = [bot("mira", main: "mira-main")]
+        var answer = Message(id: "a", role: .bot, kind: .text, at: 1)
+        answer.text = "Booked Friday"
+        var checkBack = row(ref: nil)
+        checkBack.checkBack = CheckBackLine(id: "c", dueAt: 9, status: "pending")
+        state.messages["mira-main"] = [answer, checkBack]
+
+        XCTAssertEqual(RosterPreviewCache().preview(forThread: "mira-main", in: state, detail: .full), "Booked Friday")
+    }
+
     private func bot(_ id: String, main: String) -> Bot {
         Bot(
             id: id, threadId: main, name: id.capitalized, title: "", description: "", notifications: true,

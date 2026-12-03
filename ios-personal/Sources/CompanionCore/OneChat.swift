@@ -188,3 +188,21 @@ public enum OneChatRow: Hashable, Sendable {
         return false
     }
 }
+
+/// A row a bot's Main Chat leaves to its Activity: a quiet automation run, a
+/// change that applied without asking, a check-back, or a side job.
+public func movedToActivity(_ message: Message, threadId: String, bots: [Bot]) -> Bool {
+    guard bots.contains(where: { $0.threadId == threadId || $0.mainThreadId == threadId }) else { return false }
+    if message.automation?.quiet == true || message.checkBack != nil { return true }
+    if let card = message.card, card.autoApplied == true, card.answered == "allow", card.held == nil { return true }
+    if case .sideJob = OneChatRow.of(message, threadId: threadId, bots: bots) { return true }
+    return false
+}
+
+extension CompanionState {
+    /// The lines a chat's roster row and update pill read from, so a line
+    /// the chat leaves to Activity never becomes its preview.
+    func chatLines(forThread threadId: String) -> [Message] {
+        visibleTranscript(forThread: threadId).filter { !movedToActivity($0, threadId: threadId, bots: bots) }
+    }
+}

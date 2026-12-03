@@ -52,6 +52,8 @@ public struct OptionCard: Codable, Hashable, Sendable {
     public var tool: String?
     /// Why auto mode stopped to ask anyway.
     public var held: String?
+    /// A change the bot made without asking, such as a skill edit or a new automation.
+    public var autoApplied: Bool? = nil
     /// The narrow grant "always allow" would remember, e.g. `Bash:git`.
     public var allowKey: String?
     /// Learned skills must show their complete reviewed contents before an

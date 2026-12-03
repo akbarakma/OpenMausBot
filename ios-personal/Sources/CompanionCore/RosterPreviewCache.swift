@@ -26,7 +26,7 @@ public final class RosterPreviewCache {
 
     public init() {}
 
-    /// `rosterPreview(state.visibleTranscript(forThread:), detail:)`, folded
+    /// `rosterPreview(state.chatLines(forThread:), detail:)`, folded
     /// only when the thread changed since it was last asked for.
     ///
     /// An unchanged transcript shares its storage with the one kept here, so
@@ -46,7 +46,7 @@ public final class RosterPreviewCache {
            entry.pendingEdit == pendingEdit, entry.transcript == transcript {
             return entry.preview
         }
-        let preview = rosterPreview(state.visibleTranscript(forThread: threadId), detail: detail)
+        let preview = rosterPreview(state.chatLines(forThread: threadId), detail: detail)
         folds += 1
         entries[threadId] = Entry(
             transcript: transcript, leafId: leafId, pendingEdit: pendingEdit, detail: detail, preview: preview
