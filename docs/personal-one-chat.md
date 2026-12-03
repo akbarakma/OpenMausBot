@@ -241,7 +241,11 @@ Inbox closes.
   (`src/components/ActivityChanges.tsx`). A change row offers Undo, or Cancel
   for a wait, except a team setup, whose Undo deletes the bots it added, and
   a department memory save. A pending check-back offers Cancel, and a side
-  job's row opens the job.
+  job's row opens the job. Undo and Cancel ask in a confirm dialog first.
+- The sidebar's bot preview skips the lines the chat leaves to Activity
+  (`src/components/Sidebar.tsx`), so an old "Nothing new" post is never the preview.
+- On iPhone, an automation post's name and time sit inside its bubble, as on
+  the desktop.
 - Where a change line is still drawn, in hidden work, it reads like "Test
   Bot 1 added a skill: browser-site-login", with no Undo, Cancel, Details or
   Share. A click on the line opens the place that holds the change: a skill's page, the
@@ -328,7 +332,7 @@ Inbox closes.
 | `src/lib/automations.ts` | `statusLine` says "checked …, nothing new" for a quiet latest run |
 | `src/components/ChatMoreMenu.tsx` | no `new-thread`, `threads` and `start-fresh` items |
 | `src/components/SidebarBotMenu.tsx` | no thread items in Simple's bot menu |
-| `src/components/Sidebar.tsx` | no "New conversation with" in the + menu; no activity rows under a bot row, because a row switched the chat to a hidden thread (`Sidebar.one-chat.test.ts`) |
+| `src/components/Sidebar.tsx` | no "New conversation with" in the + menu; no activity rows under a bot row, because a row switched the chat to a hidden thread (`Sidebar.one-chat.test.ts`); the bot preview skips `movedToActivity` lines |
 | `src/App.tsx` | ⌘⇧N starts no thread; `WorkModal` in place of `ForkPanel`, which neither collapses the sidebar nor closes on a narrow window |
 | `src/components/bot-panel/PanelHome.tsx` | no `BotConversations` and no Start fresh row |
 | `src/components/DigestChip.tsx` | `CompactionChip` draws the "Context compacted" line |

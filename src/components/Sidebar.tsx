@@ -108,6 +108,7 @@ import { SectionPicker } from "./SidebarSectionPicker";
 export { PinnedBotCircle, PinnedCircleThreadPanel, PinnedCircleThreadSection } from "./PinnedCircleThreads";
 export { ArchivedBotRow, ArchivedBotsPanel, archivedDeleteAllCopy, botConfirmCopy, type BotConfirmKind } from "./ArchivedBotsPanel";
 import { roomDeleteCopy } from "./room-delete-copy"; export { roomDeleteCopy };
+import { movedToActivity } from "./moved-to-activity";
 
 /** The centre of macOS's traffic lights (14px tall) with the window's frame off, where the window puts them at 16,23. */
 export const MAC_TRAFFIC_LIGHT_CENTER_Y = 30;
@@ -709,6 +710,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
   const avatarSize = iconOnly ? (railTile ? 36 : 44) : showThreads ? 32 : simpleRow ? 36 : 44;
   const tooltip = simpleList ? botTooltip(bot, instances) : undefined;
   const visible = useVisibleMessages(bot);
+  const said = useMemo(() => visible.filter((message) => !movedToActivity(message, bot)), [visible, bot]);
   const last = lastNonReceipt(visible);
   const title = bot.title.trim();
   const details = [props.held ? t("pause.badge") : "", title, bot.chiefOfStaff ? t("sidebar.bot.chiefOfStaff") : ""].filter(Boolean);
@@ -801,7 +803,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
               {working ? (
                 <SidebarWorkingStep bot={bot} last={last} />
               ) : (
-                <FadeLine>{waiting ? t("sidebar.preview.waiting") : teammateWait ? t("sidebar.preview.waitingOnTeammate") : queued && !failed ? t("task.queued") : failed ? lastLine(bot, visible, instances, advanced) : botPreview(bot, visible, instances, advanced)}</FadeLine>
+                <FadeLine>{waiting ? t("sidebar.preview.waiting") : teammateWait ? t("sidebar.preview.waitingOnTeammate") : queued && !failed ? t("task.queued") : failed ? lastLine(bot, said, instances, advanced) : botPreview(bot, said, instances, advanced)}</FadeLine>
               )}
             </span>
           )}
