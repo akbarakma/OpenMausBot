@@ -189,11 +189,13 @@ public enum OneChatRow: Hashable, Sendable {
     }
 }
 
-/// A row a bot's Main Chat leaves to its Activity: a quiet automation run, a
-/// change that applied without asking, a check-back, or a side job.
+/// A row a bot's Main Chat leaves out: a quiet automation run, a change that
+/// applied without asking, a check-back, a side job, or the prompt an
+/// automation started a turn with.
 public func movedToActivity(_ message: Message, threadId: String, bots: [Bot]) -> Bool {
     guard bots.contains(where: { $0.threadId == threadId || $0.mainThreadId == threadId }) else { return false }
     if message.automation?.quiet == true || message.checkBack != nil { return true }
+    if message.role == .user, message.automated == true, message.peerAsk == nil { return true }
     if let card = message.card, card.autoApplied == true, card.answered == "allow", card.held == nil { return true }
     if case .sideJob = OneChatRow.of(message, threadId: threadId, bots: bots) { return true }
     return false

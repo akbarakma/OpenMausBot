@@ -210,6 +210,10 @@ public struct Sender: Codable, Hashable, Sendable {
     public var color: String
 }
 
+public struct PeerAsk: Codable, Hashable, Sendable {
+    public var botId: String
+}
+
 public struct Reaction: Codable, Hashable, Sendable {
     public var emoji: String
     public var by: String
@@ -299,6 +303,8 @@ public struct Message: Codable, Hashable, Identifiable, Sendable {
     /// How a user-role message arrived: "api" through the server's HTTP API,
     /// "call" spoken on a Live call and transcribed. Absent for a typed one.
     public var via: String?
+    public var automated: Bool?
+    public var peerAsk: PeerAsk?
     public var reactions: [Reaction]?
     public var comm: CommChip?
     public var roomRequest: RoomRequest?

@@ -117,6 +117,12 @@ final class OneChatTests: XCTestCase {
         checkBack.checkBack = CheckBackLine(id: "c", dueAt: 9, status: "pending")
         let job = ThreadRef(botId: "mira", threadId: "job", title: "Draft invoice")
         let exchange = row(ref: ThreadRef(botId: "mira", threadId: "pair", title: "@kara"), tool: "Message from Kara")
+        let waitPrompt = try JSONDecoder().decode(Message.self, from: Data("""
+        {"id":"w","role":"user","kind":"text","at":1,"text":"[Wait finished: the build] Deploy it.","automated":true}
+        """.utf8))
+        let chiefNotice = try JSONDecoder().decode(Message.self, from: Data("""
+        {"id":"n","role":"user","kind":"text","at":1,"text":"Kara's run failed","automated":true,"peerAsk":{"botId":"kara","name":"Kara"}}
+        """.utf8))
 
         XCTAssertTrue(moved(quiet))
         XCTAssertTrue(moved(applied))
@@ -125,6 +131,8 @@ final class OneChatTests: XCTestCase {
         XCTAssertTrue(moved(row(ref: job, phase: "result", tool: "#Draft invoice replied")))
         XCTAssertFalse(moved(asked))
         XCTAssertFalse(moved(exchange))
+        XCTAssertTrue(moved(waitPrompt))
+        XCTAssertFalse(moved(chiefNotice))
         XCTAssertFalse(movedToActivity(applied, threadId: "job", bots: bots))
     }
 
