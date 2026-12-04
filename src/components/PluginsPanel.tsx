@@ -1,11 +1,11 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Loader2, RefreshCw, Search, Server, TriangleAlert, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { api, useStore, type Bot, type InstanceInfo } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { glassPopupFrameStyle } from "@/lib/glass-popup";
 import { activeLocale, intlLocale, t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
-import { readCachedInventory } from "@/lib/connected-apps-cache";
+import { readCachedAppCards, readCachedInventory, writeCachedAppCards } from "@/lib/connected-apps-cache";
 import { connectorStatusMemory, preloadConnectedApps, rememberConnectorStatus } from "@/lib/connected-apps";
 import { reserveConnectionPage, reusableConnectionUrl, type PendingAuthorization } from "@/lib/connector-oauth";
 import { mcpSignInLink } from "@/lib/mcp-sign-in";
@@ -25,9 +25,8 @@ import {
   type ConnectorInventoryPhase,
   type ConnectorStatus,
 } from "@/lib/connector-status";
-import { BotAvatar } from "./Avatar";
 import { SidebarPopoverMenu } from "./SidebarPopoverMenu";
-import { appCategoryLabel, CATEGORY_SECTION_SIZE, catalogSections, connectorDescription, inCategory, rankCategories } from "@/lib/app-catalog";
+import { appCategoryLabel, connectorDescription, inCategory, rankCategories } from "@/lib/app-catalog";
 import { McpServersPanel } from "./McpServersPanel";
 import { HOSTED_MCP_APPS, mcpServerConnected, ownMcpServer, type HostedApp, type HostedConnections } from "@/lib/hosted-mcp-apps";
 import { isRemoteMcpListing, type McpServerListing } from "./mcp-draft";
@@ -45,7 +44,10 @@ import { SavedKeysReset } from "./SavedKeysReset";
 import { botAppScope } from "@/lib/bot-app-access";
 import { AppGrantPrompt, botsForApps, useAppGrants } from "./AppGrantPrompt";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { ServiceIcon, type ToolkitCard } from "./ServiceIcon"; import { AppsSection } from "./AppsSection";
+import { ServiceIcon, type ToolkitCard } from "./ServiceIcon";
+import { AppsSection } from "./AppsSection";
+import { APP_DETAIL_ACTION, AppDetail, AppGroup, AppList, AppRow } from "./AppRow";
+import { Segmented } from "./SettingsPrimitives";
 export { ServiceIcon, type ToolkitCard } from "./ServiceIcon";
 
 export { preloadConnectedApps, type ConnectorInventory } from "@/lib/connected-apps";
@@ -102,9 +104,10 @@ export interface CatalogPagination {
 
 export type AppsFilter = "all" | "connected" | "mcp";
 
-export const APPS_PREVIEW_COUNT = 48;
+const listedAsConnected = (status: ConnectorStatus | undefined) =>
+  Boolean(status?.connected || status?.accounts?.some((account) => !/^(initializing|initiated)$/i.test(account.status)));
 
-export const USED_BY_AVATAR_SIZE = 16;
+export const APPS_PREVIEW_COUNT = 48;
 
 export function botsUsingService(bots: Bot[], instances: InstanceInfo[], slug: string): Bot[] {
   return botsForApps(bots, instances).filter((bot) => botAppScope(bot, slug) !== null);
@@ -137,7 +140,8 @@ export function PluginsPanel() {
   );
   const [error, setError] = useState<string | { key: LocaleKey } | null>(null);
   const [search, setSearch] = useState("");
-  const [tab, setTab] = useState<"marketplace" | "connected">("marketplace");
+  const [tab, setTab] = useState<"marketplace" | "connected">(() =>
+    readCachedAppCards().length > 0 || Object.values(connectorStatusMemory()?.services ?? readCachedInventory()?.services ?? {}).some(listedAsConnected) ? "connected" : "marketplace");
   const [showAllApps, setShowAllApps] = useState(false);
   const [hostedConnected, setHostedConnected] = useState<HostedConnections | null>(null);
   const [cardsRefresh, setCardsRefresh] = useState(0);
@@ -147,6 +151,9 @@ export function PluginsPanel() {
   const [postizConnected, setPostizConnected] = useState<boolean | null>(null);
   const [emailConnected, setEmailConnected] = useState<boolean | null>(null);
   const [mcpServers, setMcpServers] = useState<McpServerListing[]>([]);
+  const [cachedCards] = useState(readCachedAppCards);
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const [addingServer, setAddingServer] = useState(false);
 
   const disconnectingRef = useRef<{ slug: string; label: string; account: ConnectorAccount } | null>(null);
   const polls = useRef(new Map<string, () => void>());
@@ -154,6 +161,7 @@ export function PluginsPanel() {
   const latestStatusRequests = useRef(new Map<string, number>());
   const opening = useRef<ReturnType<typeof reserveConnectionPage> | null>(null);
   const reconnecting = useRef(new Set<string>());
+  const tabChosen = useRef(false);
 
   /** A connection that finished or failed since a request no newer than this one no longer needs its sign-in page. */
   const forgetSettledUrls = (services: Record<string, ConnectorStatus>, requestGenerations: ReadonlyMap<string, number>) => {
@@ -238,6 +246,17 @@ export function PluginsPanel() {
     if (inventoryPhase !== "ready") return;
     rememberConnectorStatus(status, !stale);
   }, [inventoryPhase, stale, status]);
+
+  useEffect(() => {
+    if (inventoryPhase !== "ready" || tabChosen.current) return;
+    tabChosen.current = true;
+    if (Object.values(status).some(listedAsConnected)) setTab("connected");
+  }, [inventoryPhase, status]);
+
+  useEffect(() => {
+    if (cards === null || inventoryPhase !== "ready" || stale) return;
+    writeCachedAppCards(cards.filter((card) => listedAsConnected(status[card.slug])));
+  }, [cards, inventoryPhase, stale, status]);
 
   useEffect(() => {
     let alive = true;
@@ -398,30 +417,48 @@ export function PluginsPanel() {
       .finally(() => setBusySlug(null));
   };
 
-  const matching = (cards ?? []).filter((c) => (!managedConnectorUnavailableReason(mode, c.slug) || hasActiveConnection(status[c.slug]))
-    && matchesCatalogSearch(`${c.label} ${c.slug} ${connectorDescription(c)} ${(c.categories ?? []).join(" ")}`, search));
-  const isConnected = (slug: string) => Boolean(status[slug]?.connected || status[slug]?.accounts?.length);
+  const fallbackCard = (slug: string): ToolkitCard => ({ slug, label: slug.replace(/[_-]+/g, " ").replace(/^./, (first) => first.toUpperCase()), blurb: "", logo: null, domain: null });
+  const knownCards = cards ?? cachedCards;
+  const isConnected = (slug: string) => listedAsConnected(status[slug]);
   const filter: AppsFilter = surface === "mcp" ? "mcp" : tab === "connected" ? "connected" : "all";
   const searching = search.trim().length > 0;
-  /** A search covers the whole catalog, whichever view it was typed in. */
-  const listing: AppsFilter = searching && filter === "connected" ? "all" : filter;
-  const shownHosted = new Set(HOSTED_MCP_APPS.filter((app) => hostedShown(app, search, listing, hostedConnected)).map((app) => app.id));
-  const showEmail = (!search || `email mail imap smtp mailbox ${t("email.description")}`.toLowerCase().includes(search.toLowerCase().trim())) && (listing === "all" || (listing === "connected" && emailConnected !== false));
-  const showX = (!search || `${X_CARD_SEARCH} ${t("apps.x.description")}`.toLowerCase().includes(search.toLowerCase().trim())) && (listing === "all" || (listing === "connected" && xConnected !== false));
-  const showPostiz = (!search || `${POSTIZ_SEARCH} ${t("postiz.description")}`.toLowerCase().includes(search.toLowerCase().trim())) && (listing === "all" || (listing === "connected" && postizConnected !== false));
-  const visible = (listing === "connected" ? matching.filter((card) => isConnected(card.slug)) : matching)
-    .map((card, index) => ({ card, index }))
-    .sort((a, b) => Number(isConnected(b.card.slug)) - Number(isConnected(a.card.slug)) || a.index - b.index)
-    .map(({ card }) => card);
+  const matchesSearch = (text: string) => !searching || text.toLowerCase().includes(search.toLowerCase().trim());
+  const connectedAppCards = Object.keys(status).filter(isConnected)
+    .map((slug) => knownCards.find((card) => card.slug === slug) ?? fallbackCard(slug))
+    .filter((card) => matchesCatalogSearch(`${card.label} ${card.slug}`, search))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const ranked = rankCategories([...(cards ?? []), POSTIZ_CATALOG_CARD], undefined, POSTIZ_CATALOG_CARD.categories);
+  const categories = [...ranked.inline, ...ranked.more];
+  const inCategoryView = filter === "all" && category !== null && !searching;
+  const matching = (cards ?? []).filter((c) => !isConnected(c.slug) && !managedConnectorUnavailableReason(mode, c.slug)
+    && matchesCatalogSearch(`${c.label} ${c.slug} ${connectorDescription(c)} ${(c.categories ?? []).join(" ")}`, search));
+  const browseCards = inCategoryView ? matching.filter((card) => inCategory(card, category)) : matching;
+  const capped = !showAllApps && !searching && browseCards.length > APPS_PREVIEW_COUNT;
+  const browseShown = capped ? browseCards.slice(0, APPS_PREVIEW_COUNT) : browseCards;
+  const browsing = filter === "all";
+  const nativeShown = {
+    email: matchesSearch(`email mail imap smtp mailbox ${t("email.description")}`) && (browsing ? emailConnected !== true && !inCategoryView : emailConnected === true),
+    x: matchesSearch(`${X_CARD_SEARCH} ${t("apps.x.description")}`) && (browsing ? xConnected !== true && !inCategoryView : xConnected === true),
+    postiz: matchesSearch(`${POSTIZ_SEARCH} ${t("postiz.description")}`) && (browsing ? postizConnected !== true && (!inCategoryView || inCategory(POSTIZ_CATALOG_CARD, category)) : postizConnected === true),
+  };
+  const nativeAny = nativeShown.email || nativeShown.x || nativeShown.postiz;
+  const hostedVisible = (id: string) => {
+    const app = HOSTED_MCP_APPS.find((candidate) => candidate.id === id);
+    if (!app) return false;
+    return browsing ? hostedShown(app, search, "all", null) && hostedConnected?.[app.id] !== true && !inCategoryView : hostedShown(app, search, "connected", hostedConnected);
+  };
   const connectedHosted = HOSTED_MCP_APPS.filter((app) => hostedConnected?.[app.id]);
   const ownServers = mcpServers.filter((server) => ownMcpServer(server));
   const ownServerShown = (server: McpServerListing) => matchesCatalogSearch(`${server.name} ${isRemoteMcpListing(server) ? server.url : [server.command, ...server.args].join(" ")}`, search);
   const connectedCount = Object.values(status).filter(hasActiveConnection).length + connectedHosted.length + ownServers.filter(mcpServerConnected).length + Number(emailConnected === true) + Number(xConnected === true) + Number(postizConnected === true);
   const connectedEmptyCopy = connectedInventoryCopy(inventoryPhase);
   const close = () => dispatch({ type: "togglePlugins", open: false });
-  const setupNotice = connectorSetupNotice({ configured, stale, setup, remoteClient });
-  const chooseFilter = (next: AppsFilter) => {
+  const setupNotice = cards === null ? null : connectorSetupNotice({ configured, stale, setup, remoteClient });
+  const toggleRow = (id: string) => setOpenRow((current) => current === id ? null : id);
+  const chooseFilter = (next: AppsFilter, adding = false) => {
+    tabChosen.current = true;
     setCategory(null);
+    setAddingServer(adding);
     if (next === "mcp") {
       dispatch({ type: "togglePlugins", open: true, surface: "mcp" });
       return;
@@ -429,35 +466,28 @@ export function PluginsPanel() {
     setTab(next === "connected" ? "connected" : "marketplace");
     if (surface !== "apps") dispatch({ type: "togglePlugins", open: true, surface: "apps" });
   };
-
-  const ranked = rankCategories([...(cards ?? []), POSTIZ_CATALOG_CARD], undefined, POSTIZ_CATALOG_CARD.categories);
-  const moreCategories = ranked.more;
-  const categoryInMore = category !== null && moreCategories.includes(category);
-  const inCategoryView = filter === "all" && category !== null && !searching;
-  const postizHere = showPostiz && (!inCategoryView || inCategory(POSTIZ_CATALOG_CARD, category));
-  const nativeCardsShown = (!inCategoryView && (shownHosted.size > 0 || showEmail || showX)) || postizHere || (filter === "connected" && ownServers.some((server) => server.enabled && ownServerShown(server)));
-  const categoryCards = inCategoryView ? visible.filter((card) => inCategory(card, category)) : visible;
-  const sectioned = filter === "all" && !searching && category === null;
-  const sections = sectioned ? catalogSections(visible, isConnected, ranked.inline) : [];
-  const allSection = sections.find((section) => section.kind === "all");
-  const allCards = sectioned ? allSection?.cards ?? [] : categoryCards;
-  const allCapped = sectioned && !showAllApps && allCards.length > APPS_PREVIEW_COUNT;
-  const allShown = allCapped ? allCards.slice(0, APPS_PREVIEW_COUNT) : allCards;
-  const connectedCards = (cards ?? []).filter((card) => hasActiveConnection(status[card.slug]));
-  const pickCategory = (next: string | null) => {
-    setCategory(next);
-    setTab("marketplace");
-    if (surface !== "apps") dispatch({ type: "togglePlugins", open: true, surface: "apps" });
-  };
-  const listTitle = searching
-    ? t("connectors.section.results")
-    : filter === "connected"
-      ? t("connectors.section.yours")
-      : category ? appCategoryLabel(category) : (sections.length > 1 ? t("apps.section.all") : t("connectors.section.available"));
-  const pill = "inline-flex h-7 shrink-0 items-center justify-center gap-2 rounded-full px-3 text-[13px] font-medium leading-5 transition-colors";
-  const pillTone = (selected: boolean) => selected
-    ? "bg-ink text-app"
-    : "bg-control/70 text-ink-secondary hover:bg-raised-hover hover:text-ink";
+  const sectioned = browsing && !searching && category === null;
+  const browseTitle = searching ? t("connectors.section.results") : category ? appCategoryLabel(category) : t("apps.section.all");
+  const iconButton = "flex size-10 cursor-pointer items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-ink/[0.06] hover:text-ink disabled:cursor-not-allowed disabled:opacity-50";
+  const pill = "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] leading-5 transition-colors";
+  const mcpPanel = (
+    <McpServersPanel
+      hostedCards={{
+        shown: hostedVisible,
+        onConnections: setHostedConnected,
+        onServers: setMcpServers,
+        ...(filter === "connected" ? { rows: { open: openRow, toggle: toggleRow, shown: ownServerShown, manage: () => chooseFilter("mcp"), add: () => chooseFilter("mcp", true) } } : {}),
+      }}
+      refreshKey={cardsRefresh}
+    />
+  );
+  const nativeCards = (
+    <>
+      <div data-native-card="x" className={nativeShown.x ? "contents" : "hidden"}><XCard refreshKey={cardsRefresh} onConnection={setXConnected} /></div>
+      <div data-native-card="email" className={nativeShown.email ? "contents" : "hidden"}><EmailCard refreshKey={cardsRefresh} onConnection={setEmailConnected} /></div>
+      <div data-native-card="postiz" className={nativeShown.postiz ? "contents" : "hidden"}><PostizCard refreshKey={cardsRefresh} onConnection={setPostizConnected} /></div>
+    </>
+  );
 
   return (
     <div
@@ -474,110 +504,55 @@ export function PluginsPanel() {
         aria-modal="true"
         aria-labelledby="plugins-title"
         tabIndex={-1}
-        className="glass-surface glass-popup animate-pop-in relative flex max-w-[780px] flex-col overflow-hidden rounded-2xl"
+        className="glass-surface glass-popup animate-pop-in relative flex max-w-[720px] flex-col overflow-hidden rounded-2xl"
       >
-        <header className="flex flex-col gap-4 px-5 pb-4 pt-5 sm:px-7 sm:pt-6">
-          <div>
-          <div className="flex items-center justify-between gap-3">
+        <header className="flex flex-col gap-3 px-5 pb-4 pt-4 sm:px-6">
+          <div className="flex h-10 items-center justify-between gap-3">
             <h2 id="plugins-title" className="min-w-0 truncate text-[20px] font-semibold leading-7 tracking-[-0.01em] text-ink">{t("apps.title")}</h2>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="-me-2 flex shrink-0 items-center">
               <button
                 type="button"
-                data-apps-filter="connected"
-                aria-pressed={filter === "connected"}
-                onClick={() => chooseFilter(filter === "connected" ? "all" : "connected")}
-                className={cn(
-                  "inline-flex h-8 items-center gap-2 rounded-full ps-1.5 pe-2 text-[13px] font-medium leading-5 transition-colors",
-                  filter === "connected" ? "bg-raised text-ink" : "text-ink-secondary hover:bg-raised/60 hover:text-ink",
-                )}
-              >
-                {connectedCards.length > 0 && (
-                  <span aria-hidden="true" className="flex -space-x-1.5 rtl:space-x-reverse">
-                    {connectedCards.slice(0, 4).map((card) => (
-                      <span key={card.slug} className="flex size-5 items-center justify-center overflow-hidden rounded-md bg-menu ring-2 ring-menu">
-                        <ServiceIcon card={card} className="size-5 rounded-md" />
-                      </span>
-                    ))}
-                  </span>
-                )}
-                <span className="whitespace-nowrap">
-                  {connectedCount > 0 ? t("apps.connectedCount", { count: connectedCount }) : t("apps.filter.connected")}
-                </span>
-                <ChevronRight size={14} aria-hidden="true" className="shrink-0 rtl:-scale-x-100" />
-              </button>
-              <button
                 onClick={() => { setCardsRefresh((value) => value + 1); void loadConnectionInventory(true); }}
                 disabled={refreshing}
-                className="flex size-8 items-center justify-center rounded-full text-ink-secondary hover:bg-raised hover:text-ink disabled:opacity-50"
+                className={iconButton}
                 title={t("connectors.refreshTitle")}
                 aria-label={t("connectors.refreshTitle")}
               >
                 <RefreshCw size={16} className={cn(refreshing && "animate-spin")} />
               </button>
-              <button data-tour="apps-close"
-                onClick={close}
-                aria-label={t("connectors.closeAria")}
-                className="flex size-8 items-center justify-center rounded-full text-ink-secondary hover:bg-raised hover:text-ink"
-              >
+              <button type="button" data-tour="apps-close" onClick={close} aria-label={t("connectors.closeAria")} className={iconButton}>
                 <X size={18} />
               </button>
             </div>
           </div>
-          <p className="mt-0.5 text-[13px] leading-5 text-ink-secondary">{t("apps.subtitle")}</p>
-          </div>
           <div className="flex items-center gap-2">
-            <label className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-full bg-control/70 px-3.5 focus-within:ring-1 focus-within:ring-accent">
-              <Search size={15} className="shrink-0 text-ink-secondary" />
+            <Segmented
+              label={t("apps.tab.aria")}
+              value={browsing ? "browse" : "connected"}
+              options={[{ value: "connected", label: t("apps.tab.connected", { count: connectedCount }) }, { value: "browse", label: t("apps.tab.browse") }]}
+              onChange={(next) => chooseFilter(next === "browse" ? "all" : "connected")}
+            />
+            <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full bg-control/70 px-3 focus-within:ring-1 focus-within:ring-accent">
+              <Search size={14} className="shrink-0 text-ink-tertiary" />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder={t("connectors.searchPlaceholder")}
-                aria-label={t("connectors.searchPlaceholder")}
-                className="min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-ink-secondary focus:outline-none"
+                placeholder={browsing ? t("connectors.searchPlaceholder") : t("apps.searchConnected")}
+                aria-label={browsing ? t("connectors.searchPlaceholder") : t("apps.searchConnected")}
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-ink-tertiary focus:outline-none"
               />
             </label>
-            <button
-              type="button"
-              data-apps-filter="mcp"
-              aria-pressed={filter === "mcp"}
-              onClick={() => chooseFilter(filter === "mcp" ? "all" : "mcp")}
-              className={cn(pill, "h-9 border border-hairline/40 px-3.5", filter === "mcp" ? "bg-ink text-app" : "text-ink hover:bg-raised")}
-            >
-              <Server size={14} aria-hidden="true" />
-              <span className="hidden sm:inline">{t("apps.filter.mcp")}</span>
-              <span className="sr-only sm:hidden">{t("apps.filter.mcp")}</span>
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("apps.categoriesAria")}>
-            <button
-              type="button"
-              data-apps-filter="all"
-              aria-pressed={filter === "all" && category === null}
-              onClick={() => { chooseFilter("all"); setCategory(null); }}
-              className={cn(pill, pillTone(filter === "all" && category === null))}
-            >
-              {t("apps.filter.all")}
-            </button>
-            {ranked.inline.map((name) => (
-              <button
-                key={name}
-                type="button"
-                data-apps-category={name}
-                aria-pressed={filter === "all" && category === name}
-                onClick={() => pickCategory(category === name ? null : name)}
-                className={cn(pill, pillTone(filter === "all" && category === name))}
-              >
-                {appCategoryLabel(name)}
-              </button>
-            ))}
-            {moreCategories.length > 0 && (
+            {browsing && categories.length > 0 && (
               <SidebarPopoverMenu
-                ariaLabel={t("apps.moreCategories")}
-                items={moreCategories.map((name) => ({ key: name, label: appCategoryLabel(name), active: category === name, onSelect: () => pickCategory(name) }))}
+                ariaLabel={t("apps.categoriesAria")}
+                items={[
+                  { key: "all", label: t("apps.allCategories"), active: category === null, onSelect: () => setCategory(null) },
+                  ...categories.map((name) => ({ key: name, label: appCategoryLabel(name), active: category === name, onSelect: () => setCategory(name) })),
+                ]}
                 renderTrigger={({ open }) => (
-                  <span className={cn(pill, pillTone(filter === "all" && categoryInMore), open && !categoryInMore && "bg-raised-hover text-ink")}>
-                    {categoryInMore ? appCategoryLabel(category) : t("apps.more")}
-                    <ChevronDown size={14} aria-hidden="true" />
+                  <span data-apps-category-menu="" className={cn(pill, "bg-control/70 text-ink hover:bg-raised-hover", open && "bg-raised-hover")}>
+                    {category ? appCategoryLabel(category) : t("apps.allCategories")}
+                    <ChevronDown size={14} aria-hidden="true" className="text-ink-tertiary" />
                   </span>
                 )}
               />
@@ -585,15 +560,12 @@ export function PluginsPanel() {
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-7 sm:px-7">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 sm:px-6">
           {stale ? (
-            <div className="mb-3 flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2 text-[13px] text-warning">
-              <TriangleAlert size={14} className="mt-px shrink-0" />
-              <span>
-                {t("connectors.stale")}
-                <SavedKeysReset />
-              </span>
-            </div>
+            <p role="status" className="mb-3 px-1 text-[12px] leading-5 text-ink-tertiary">
+              {t("apps.recheckFailed")}
+              <SavedKeysReset />
+            </p>
           ) : (
             <SavedKeysReset notice />
           )}
@@ -619,8 +591,8 @@ export function PluginsPanel() {
               </button>
             </div>
           )}
-          {configured && !remoteClient && source === "curated" && mode === "self-hosted" && filter !== "mcp" && (
-            <div className="mb-3 text-[12px] text-ink-secondary">
+          {browsing && configured && !remoteClient && source === "curated" && mode === "self-hosted" && (
+            <div className="mb-3 px-1 text-[12px] text-ink-secondary">
               {t("connectors.featuredBefore")}{" "}
               <button
                 className="underline underline-offset-2 hover:text-ink"
@@ -636,34 +608,37 @@ export function PluginsPanel() {
           )}
           {error && <div role="alert" className="mb-3 rounded-xl bg-danger/10 px-3 py-2 text-[12px] text-danger">{typeof error === "string" ? error : t(error.key)}</div>}
 
-          {filter !== "mcp" && (
-            <div data-apps-grid className="@container flex flex-col gap-7 pt-1">
-              {!sections.some((section) => section.kind === "connected") && renderSuggested()}
-              {sections.filter((section) => section.kind !== "all").map((section) => section.kind === "connected" ? (
-                <Fragment key="connected">
-                  <AppsSection
-                    id="apps-section-connected"
-                    title={t("apps.section.connected")}
-                    viewAll={section.cards.length > CATEGORY_SECTION_SIZE ? { label: t("apps.viewAll"), onClick: () => chooseFilter("connected") } : undefined}
-                  >
-                    {section.cards.slice(0, CATEGORY_SECTION_SIZE).map((card) => renderTile(card))}
-                  </AppsSection>
-                  {renderSuggested()}
-                </Fragment>
-              ) : (
-                <AppsSection
-                  key={section.category}
-                  id={`apps-section-${section.category}`}
-                  title={appCategoryLabel(section.category)}
-                  viewAll={section.more ? { label: t("apps.viewAll"), onClick: () => pickCategory(section.category) } : undefined}
-                >
-                  {section.cards.map((card) => renderTile(card))}
-                </AppsSection>
-              ))}
+          {filter === "mcp" && <McpServersPanel embedded startAdding={addingServer} />}
+
+          {filter === "connected" && (
+            <div data-apps-connected className="flex flex-col gap-5">
+              <AppGroup id="apps-section-apps" title={t("apps.group.apps")}>
+                {connectedAppCards.length > 0 ? (
+                  <AppList>{connectedAppCards.map((card) => renderRow(card))}</AppList>
+                ) : !nativeAny && (
+                  <div className="flex h-[52px] items-center gap-2 px-1 text-[12px] text-ink-tertiary">
+                    {inventoryPhase === "loading" && <Loader2 size={13} className="animate-spin" />}
+                    {searching ? t("connectors.noAppsFound") : inventoryPhase === "ready" ? t("apps.noneConnectedHint") : connectedEmptyCopy.title}
+                    {inventoryPhase === "error" && (
+                      <button type="button" disabled={refreshing} onClick={() => void loadConnectionInventory(true)} className={cn(pill, "h-7 bg-control/70 text-ink hover:bg-raised-hover")}>
+                        {t("connectors.action.retry")}
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className={nativeAny ? "mt-2 flex flex-col gap-2" : "hidden"}>{nativeCards}</div>
+              </AppGroup>
+              {mcpPanel}
+            </div>
+          )}
+
+          {browsing && (
+            <div data-apps-grid className="@container flex flex-col gap-6">
+              {renderSuggested()}
               <AppsSection
                 id="apps-grid-title"
-                title={listTitle}
-                note={filter === "all" && !search && category === null && pagination
+                title={browseTitle}
+                note={sectioned && pagination
                   && (pagination.stalled || (pagination.totalItems !== undefined && pagination.items < pagination.totalItems))
                   ? `${pagination.totalItems !== undefined && pagination.items < pagination.totalItems
                     ? t("connectors.marketplace.partialCount", {
@@ -674,61 +649,33 @@ export function PluginsPanel() {
                     ? ` — ${t("connectors.marketplace.partialReason", { reason: pagination.reason })}`
                     : ""}`
                   : undefined}
-                viewAll={allCapped ? { label: t("apps.viewAll"), onClick: () => setShowAllApps(true) } : undefined}
                 after={(
                   <>
                     {cards === null && (
-                      <div className="flex items-center justify-center gap-2 py-24 text-[13px] text-ink-secondary">
+                      <div className="flex items-center justify-center gap-2 py-16 text-[13px] text-ink-secondary">
                         <Loader2 size={14} className="animate-spin" /> {t("connectors.loadingCatalog")}
                       </div>
                     )}
-                    {allCapped && (
+                    {capped && (
                       <div className="mt-4 flex justify-center">
-                        <button
-                          type="button"
-                          onClick={() => setShowAllApps(true)}
-                          className={cn(pill, "bg-control/70 px-4 text-ink hover:bg-raised-hover")}
-                        >
-                          {t("apps.showAll", { count: allCards.length.toLocaleString(intlLocale()) })}
+                        <button type="button" onClick={() => setShowAllApps(true)} className={cn(pill, "bg-control/70 px-4 text-ink hover:bg-raised-hover")}>
+                          {t("apps.showAll", { count: browseCards.length.toLocaleString(intlLocale()) })}
                         </button>
                       </div>
                     )}
-                    {cards !== null && allShown.length === 0 && !nativeCardsShown && sections.length <= 1 && (
-                      <div className="flex min-h-40 flex-col items-center justify-center text-center">
-                        <div className="text-[14px] font-medium text-ink">
-                          {listing === "connected" ? connectedEmptyCopy.title : t("connectors.noAppsFound")}
-                        </div>
-                        <div className="mt-1 text-[13px] text-ink-secondary">
-                          {listing === "connected" ? connectedEmptyCopy.description : t("connectors.tryDifferentSearch")}
-                        </div>
-                        {filter === "connected" && inventoryPhase === "error" && (
-                          <button
-                            type="button"
-                            disabled={refreshing}
-                            onClick={() => void loadConnectionInventory(true)}
-                            className={cn(pill, "mt-4 bg-raised text-ink hover:bg-raised-hover disabled:opacity-50")}
-                          >
-                            <RefreshCw size={14} className={cn(refreshing && "animate-spin")} />
-                            {t("connectors.action.retry")}
-                          </button>
-                        )}
+                    {cards !== null && browseShown.length === 0 && !nativeAny && (
+                      <div className="flex min-h-32 flex-col items-center justify-center text-center">
+                        <div className="text-[13px] font-medium text-ink">{t("connectors.noAppsFound")}</div>
+                        <div className="mt-1 text-[12px] text-ink-tertiary">{t("connectors.tryDifferentSearch")}</div>
                       </div>
                     )}
                   </>
                 )}
               >
-                <McpServersPanel hostedCards={{ shown: (id) => !inCategoryView && shownHosted.has(id), onConnections: setHostedConnected, onServers: setMcpServers, ...(filter === "connected" ? { ownServers: { shown: ownServerShown, manage: () => chooseFilter("mcp") } } : {}) }} refreshKey={cardsRefresh} />
-                <div data-native-card="x" className={showX && !inCategoryView ? "contents" : "hidden"}><XCard refreshKey={cardsRefresh} onConnection={setXConnected} /></div>
-                <div data-native-card="email" className={showEmail && !inCategoryView ? "contents" : "hidden"}><EmailCard refreshKey={cardsRefresh} onConnection={setEmailConnected} /></div>
-                <div data-native-card="postiz" className={postizHere ? "contents" : "hidden"}><PostizCard refreshKey={cardsRefresh} onConnection={setPostizConnected} /></div>
-                {allShown.map((card) => renderTile(card))}
+                {mcpPanel}
+                {nativeCards}
+                {browseShown.map((card) => renderTile(card))}
               </AppsSection>
-            </div>
-          )}
-
-          {filter !== "connected" && category === null && (
-            <div className={cn(filter === "all" && "mt-8 border-t border-hairline/30 pt-6", filter === "mcp" && "pt-1")}>
-              <McpServersPanel embedded hideHosted={filter === "all"} />
             </div>
           )}
         </div>
@@ -738,7 +685,7 @@ export function PluginsPanel() {
         {appGrants.changing && (
           <AppGrantPrompt
             key={appGrants.changing}
-            app={cards?.find((card) => card.slug === appGrants.changing)?.label ?? appGrants.changing}
+            app={knownCards.find((card) => card.slug === appGrants.changing)?.label ?? appGrants.changing}
             slug={appGrants.changing}
             bots={appGrants.bots}
             onDone={appGrants.done}
@@ -764,235 +711,209 @@ export function PluginsPanel() {
     );
   }
 
-  function renderTile(card: ToolkitCard) {
+  function tileState(card: ToolkitCard) {
     const serviceStatus = status[card.slug];
-    const failed = serviceStatus?.status && /^(expired|failed)$/i.test(serviceStatus.status);
-    const pending = serviceStatus?.pending && !failed;
-    const pendingAuthorization = pending && !failed ? pendingUrls[card.slug] : undefined;
+    const failed = Boolean(serviceStatus?.status && /^(expired|failed)$/i.test(serviceStatus.status));
+    const pending = Boolean(serviceStatus?.pending) && !failed;
+    const pendingAuthorization = pending ? pendingUrls[card.slug] : undefined;
     const authorizationUrl = reusableConnectionUrl(pendingAuthorization);
     const accounts = serviceStatus?.accounts ?? [];
     const included = card.noAuth === true
       || (serviceStatus?.connected === true && !accounts.length && !pending && !failed);
-    const connected = hasActiveConnection(serviceStatus);
     const reconnect = pending ? undefined : accountToReconnect(serviceStatus);
-    const addingAccount = aliasSlug === card.slug && !included;
-    const busy = busySlug === card.slug;
-    const policy = state.config?.managedPolicy, unavailableReason = policy?.apps && !policy.apps.allowAll && !policy.apps.allowlist.includes(card.slug) ? t("policy.managedBy", { organization: policy.organizationName })
+    const policy = state.config?.managedPolicy;
+    const unavailableReason = policy?.apps && !policy.apps.allowAll && !policy.apps.allowlist.includes(card.slug) ? t("policy.managedBy", { organization: policy.organizationName })
       : managedConnectorUnavailableReason(mode, card.slug) ? t("connectors.selfHostOnlyReason") : null;
-    const usedBy = connected || included ? botsUsingService(state.bots, state.instances, card.slug) : [];
-    const usedByLabel = t("apps.usedBy", { names: usedBy.map((candidate) => candidate.name).join(", ") });
     const description = unavailableReason ?? (
       pending
-        ? authorizationUrl
-          ? t("connectors.finishSetup")
-          : t("connectors.finishSetupOrDisconnect")
+        ? authorizationUrl ? t("connectors.finishSetup") : t("connectors.finishSetupOrDisconnect")
         : reconnect
           ? t("connectors.signedOut")
-          : failed && !accounts.length
-            ? t("connectors.authExpired")
-            : connectorDescription(card)
+          : failed && !accounts.length ? t("connectors.authExpired") : null
     );
-    return (
-      <div
-        key={card.slug}
-        data-app-tile={card.slug}
-        className="flex min-w-0 flex-col rounded-xl px-2 py-2 transition-colors hover:bg-raised/40"
+    const resume = () => {
+      if (pending) {
+        const url = reusableConnectionUrl(pendingAuthorization);
+        if (url) {
+          setError(null);
+          void openConnectUrl(url).catch((e) => setError(e.message));
+        } else {
+          void connect(card.slug);
+        }
+      } else if (reconnect) {
+        void connect(card.slug, reconnect.alias, reconnect);
+      } else {
+        setAliasSlug((current) => current === card.slug ? null : card.slug);
+        setAliasDraft("");
+      }
+    };
+    return { failed, pending, pendingAuthorization, authorizationUrl, accounts, included, reconnect, unavailableReason, description, resume,
+      busy: busySlug === card.slug, addingAccount: aliasSlug === card.slug && !included };
+  }
+
+  function renderAuthorizationLink(card: ToolkitCard, tile: ReturnType<typeof tileState>) {
+    return tile.authorizationUrl && (
+      <a href={tile.authorizationUrl} target="_blank" rel="noopener noreferrer" onClick={(event) => {
+        if (!reusableConnectionUrl(tile.pendingAuthorization)) {
+          event.preventDefault();
+          void connect(card.slug);
+        }
+      }} className="self-start text-[12px] text-accent-text underline underline-offset-2">
+        {t("connectors.openAuthorizationPage")}
+      </a>
+    );
+  }
+
+  function renderAliasForm(card: ToolkitCard, tile: ReturnType<typeof tileState>) {
+    return tile.addingAccount && (
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const alias = aliasDraft.trim();
+          if (!alias) {
+            setError({ key: "connectors.aliasRequired" });
+            return;
+          }
+          void connect(card.slug, alias);
+        }}
       >
+        <input
+          autoFocus
+          value={aliasDraft}
+          maxLength={64}
+          onChange={(event) => setAliasDraft(event.target.value)}
+          placeholder={t("connectors.aliasPlaceholder")}
+          aria-label={tile.accounts.length > 0
+            ? t("connectors.aliasAriaAnother", { service: card.label })
+            : t("connectors.aliasAriaNew", { service: card.label })}
+          className="h-8 min-w-0 flex-1 rounded-full bg-inset px-3 text-[13px] text-ink placeholder:text-ink-tertiary focus:outline-none focus:ring-1 focus:ring-accent"
+        />
+        <button
+          type="submit"
+          disabled={tile.busy || !aliasDraft.trim()}
+          className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full bg-accent px-3 text-[13px] font-medium leading-5 text-accent-ink disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {t("connectors.action.continue")}
+        </button>
+      </form>
+    );
+  }
+
+  function renderRow(card: ToolkitCard) {
+    const tile = tileState(card);
+    const usedBy = botsUsingService(state.bots, state.instances, card.slug);
+    const accountsLine = tile.accounts.length === 0 ? null : tile.accounts.length === 1 ? t("apps.row.account") : t("apps.row.accounts", { count: tile.accounts.length });
+    const botsLine = usedBy.length === 0 ? t("apps.row.noBots") : usedBy.length === 1 ? t("apps.row.bot") : t("apps.row.bots", { count: usedBy.length });
+    const subtitle = tile.description ?? [accountsLine, botsLine].filter(Boolean).join(" · ");
+    const action = cn(APP_DETAIL_ACTION, "text-accent-text hover:bg-ink/[0.06]");
+    const limited = botsWithLimitedServiceTools(state.bots, state.instances, card.slug);
+    return (
+      <AppRow key={card.slug} id={card.slug} icon={<ServiceIcon card={card} plate className="size-7 rounded-[7px]" />} name={card.label}
+        tone={tile.pending || tile.reconnect || tile.failed ? "warning" : "ok"} subtitle={subtitle}
+        open={openRow === card.slug} onToggle={() => toggleRow(card.slug)}>
+        {(tile.pending || tile.reconnect) && (
+          <AppDetail action={(
+            <button type="button" disabled={!configured || tile.busy} onClick={tile.resume} className={action}>
+              {tile.busy ? <Loader2 size={13} className="animate-spin" /> : connectorActionLabel(inventoryPhase, {
+                busy: false, included: false, canContinue: Boolean(tile.pendingAuthorization), pending: tile.pending,
+                reconnect: Boolean(tile.reconnect), hasAccounts: true, failed: tile.failed,
+              })}
+            </button>
+          )}>{tile.description}</AppDetail>
+        )}
+        {renderAuthorizationLink(card, tile)}
+        {tile.accounts.length === 0 && <AppDetail label={t("apps.detail.account")}>{t("apps.connected")}</AppDetail>}
+        {tile.accounts.map((account, index) => (
+          <AppDetail key={account.id} label={t("apps.detail.account")} action={(
+            <>
+              {needsReconnect(account) && (
+                <button type="button" disabled={tile.busy} onClick={() => void connect(card.slug, account.alias, account)} className={action}
+                  aria-label={t("connectors.reconnectAria", { account: account.alias || account.id, service: card.label })}>
+                  {t("connectors.action.reconnect")}
+                </button>
+              )}
+              <button type="button" disabled={tile.busy} onClick={() => setDisconnecting({ slug: card.slug, label: card.label, account })}
+                className={cn(APP_DETAIL_ACTION, "text-danger hover:bg-danger/10")}
+                aria-label={t("connectors.disconnectAria", { account: account.alias || account.id, service: card.label })}>
+                {t("connectors.disconnect")}
+              </button>
+            </>
+          )}>
+            {account.alias || t("apps.row.accountN", { n: index + 1 })}
+            <span className="text-ink-tertiary"> · {account.status.toLowerCase()}</span>
+          </AppDetail>
+        ))}
+        <AppDetail label={t("apps.detail.bots")} action={appGrants.canChange && (
+          <button type="button" onClick={() => appGrants.change(card.slug)} aria-label={t("apps.whichBots", { app: card.label })} className={action}>
+            {t("apps.usedByChange")}
+          </button>
+        )}>
+          <span data-app-bots={card.slug}>{usedBy.length ? usedBy.map((bot) => bot.name).join(", ") : t("apps.usedByNone")}</span>
+        </AppDetail>
+        {limited.length > 0 && (
+          <p className="leading-relaxed text-ink-secondary">
+            <span>{t("connectors.grants.limited", { count: limited.length })}</span>{" "}
+            {limited.slice(0, 4).map((candidate, index) => (
+              <span key={candidate.id}>
+                {index > 0 && ", "}
+                <button type="button" onClick={() => { close(); openBotSettings(dispatch, "access", { botId: candidate.id, page: "apps" }); }}
+                  className="cursor-pointer font-medium text-ink underline underline-offset-2 hover:text-accent-text">
+                  {candidate.name}
+                </button>
+              </span>
+            ))}
+            {limited.length > 4 && <span>{t("connectors.grants.more", { count: limited.length - 4 })}</span>}
+          </p>
+        )}
+        {!tile.included && !tile.addingAccount && (
+          <button type="button" disabled={!configured || inventoryPhase !== "ready" || tile.busy} onClick={() => { setAliasSlug(card.slug); setAliasDraft(""); }}
+            className={cn(action, "-ms-2 self-start")}>
+            + {t("apps.addAnotherAccount")}
+          </button>
+        )}
+        {renderAliasForm(card, tile)}
+      </AppRow>
+    );
+  }
+
+  function renderTile(card: ToolkitCard) {
+    const tile = tileState(card);
+    const description = tile.description ?? connectorDescription(card);
+    return (
+      <div key={card.slug} data-app-tile={card.slug} className="flex min-h-[60px] min-w-0 flex-col justify-center gap-2 rounded-xl bg-card px-3 py-2.5">
         <div className="flex items-center gap-3">
-          <ServiceIcon card={card} className="size-10 shrink-0 rounded-[8px]" />
+          <ServiceIcon card={card} plate className="size-10 shrink-0 rounded-[8px]" />
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-[14px] font-semibold leading-5 text-ink">{card.label}</span>
-              {connected && !pending && (
-                <Check size={13} strokeWidth={2.5} className="shrink-0 text-success" aria-label={t("apps.connected")} />
-              )}
-              {usedBy.length > 0 && (
-                <span
-                  className="ms-1 flex shrink-0 -space-x-1.5 rtl:space-x-reverse"
-                  title={usedByLabel}
-                  aria-label={usedByLabel}
-                  role="img"
-                >
-                  {usedBy.slice(0, 3).map((candidate) => (
-                    <span
-                      key={candidate.id}
-                      data-used-by-avatar={candidate.id}
-                      className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-menu ring-2 ring-menu"
-                    >
-                      <BotAvatar bot={candidate} size={USED_BY_AVATAR_SIZE} animated={false} />
-                    </span>
-                  ))}
-                </span>
-              )}
-            </div>
-            <div className="truncate text-[13px] leading-[18px] text-ink-secondary" title={description}>
-              {description}
-            </div>
+            <div className="truncate text-[13px] font-medium leading-[18px] text-ink">{card.label}</div>
+            <div className="truncate text-[12px] leading-4 text-ink-tertiary" title={description}>{description}</div>
           </div>
           <button
             type="button"
-            disabled={!configured || inventoryPhase !== "ready" || busy || included || Boolean(unavailableReason)}
-            title={unavailableReason ?? undefined}
-            onClick={() => {
-              if (pending && !failed) {
-                const url = reusableConnectionUrl(pendingAuthorization);
-                if (url) {
-                  setError(null);
-                  void openConnectUrl(url).catch((e) => setError(e.message));
-                } else {
-                  void connect(card.slug);
-                }
-              } else if (reconnect) {
-                void connect(card.slug, reconnect.alias, reconnect);
-              } else {
-                setAliasSlug((current) => current === card.slug ? null : card.slug);
-                setAliasDraft("");
-              }
-            }}
-            className="inline-flex h-7 min-w-[64px] shrink-0 items-center justify-center gap-2 rounded-full bg-control/80 px-3 text-[13px] font-medium leading-5 text-ink transition-colors hover:bg-raised-hover disabled:opacity-40"
+            disabled={!configured || inventoryPhase !== "ready" || tile.busy || tile.included || Boolean(tile.unavailableReason)}
+            title={tile.unavailableReason ?? undefined}
+            onClick={tile.resume}
+            className="inline-flex h-7 min-w-[64px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-control/80 px-3 text-[13px] font-medium leading-5 text-ink transition-colors hover:bg-raised-hover disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {unavailableReason ? (
+            {tile.unavailableReason ? (
               t("connectors.selfHostOnly")
-            ) : busy ? (
+            ) : tile.busy ? (
               <Loader2 size={14} className="animate-spin" />
             ) : (
               connectorActionLabel(inventoryPhase, {
-                busy,
-                included,
-                canContinue: Boolean(pendingAuthorization),
-                pending,
-                reconnect: Boolean(reconnect),
-                hasAccounts: accounts.length > 0,
-                failed: Boolean(failed),
+                busy: tile.busy,
+                included: tile.included,
+                canContinue: Boolean(tile.pendingAuthorization),
+                pending: tile.pending,
+                reconnect: Boolean(tile.reconnect),
+                hasAccounts: tile.accounts.length > 0,
+                failed: tile.failed,
               })
             )}
           </button>
         </div>
-        <div className="ps-[52px]">
-          {authorizationUrl && (
-            <a href={authorizationUrl} target="_blank" rel="noopener noreferrer" onClick={(event) => {
-              if (!reusableConnectionUrl(pendingAuthorization)) {
-                event.preventDefault();
-                void connect(card.slug);
-              }
-            }} className="mt-1.5 inline-block text-[12px] text-accent-text underline underline-offset-2">
-              {t("connectors.openAuthorizationPage")}
-            </a>
-          )}
-          {connected && !pending && (
-            <div data-app-bots={card.slug} className="mt-1.5 flex min-w-0 items-center gap-2 text-[12px] leading-5 text-ink-secondary">
-              <span className="min-w-0 truncate" title={usedBy.length ? usedByLabel : undefined}>
-                {usedBy.length ? usedByLabel : t("apps.usedByNone")}
-              </span>
-              {appGrants.canChange && (
-                <button
-                  type="button"
-                  onClick={() => appGrants.change(card.slug)}
-                  aria-label={t("apps.whichBots", { app: card.label })}
-                  className="ms-auto shrink-0 rounded-full px-2 text-[12px] font-medium leading-5 text-accent-text transition-colors hover:bg-raised-hover"
-                >
-                  {t("apps.usedByChange")}
-                </button>
-              )}
-            </div>
-          )}
-          {accounts.length > 0 && (
-            <div className="mt-1.5 space-y-0.5">
-              {accounts.map((account) => {
-                const active = /^active$/i.test(account.status);
-                const reconnectable = needsReconnect(account) && account.id !== reconnect?.id;
-                return (
-                  <div key={account.id} className="flex min-w-0 items-center gap-2 text-[12px] leading-5">
-                    {active ? <Check size={12} className="shrink-0 text-success" /> : <span className="size-3 shrink-0" />}
-                    <span className="min-w-0 truncate text-ink" title={`${account.alias ? `${account.id} · ` : ""}${account.status.toLowerCase()}`}>
-                      {account.alias || account.id}
-                      <span className="text-ink-secondary"> · {account.status.toLowerCase()}</span>
-                    </span>
-                    {reconnectable && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void connect(card.slug, account.alias, account)}
-                        className="ms-auto shrink-0 rounded-full px-2 text-[12px] font-medium leading-5 text-accent-text transition-colors hover:bg-raised-hover disabled:opacity-40"
-                        aria-label={t("connectors.reconnectAria", { account: account.alias || account.id, service: card.label })}
-                      >
-                        {t("connectors.action.reconnect")}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setDisconnecting({ slug: card.slug, label: card.label, account })}
-                      className={cn("shrink-0 rounded-full px-2 text-[12px] font-medium leading-5 text-ink-secondary transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40", !reconnectable && "ms-auto")}
-                      aria-label={t("connectors.disconnectAria", {
-                        account: account.alias || account.id,
-                        service: card.label,
-                      })}
-                    >
-                      {t("connectors.disconnect")}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {(serviceStatus?.connected || included) && (() => {
-            const limited = botsWithLimitedServiceTools(state.bots, state.instances, card.slug);
-            if (!limited.length) return null;
-            const names = limited.slice(0, 4).map((candidate, index) => (
-              <span key={candidate.id}>
-                {index > 0 && ", "}
-                <button
-                  type="button"
-                  onClick={() => { close(); openBotSettings(dispatch, "access", { botId: candidate.id, page: "apps" }); }}
-                  className="font-medium text-ink underline underline-offset-2 hover:text-accent-text"
-                >
-                  {candidate.name}
-                </button>
-              </span>
-            ));
-            return (
-              <div className="mt-1.5 text-[12px] leading-relaxed text-ink-secondary">
-                <span>{t("connectors.grants.limited", { count: limited.length })}</span>{" "}
-                {names}
-                {limited.length > 4 && <span>{t("connectors.grants.more", { count: limited.length - 4 })}</span>}
-              </div>
-            );
-          })()}
-          {addingAccount && (
-            <form
-              className="mt-2 flex items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const alias = aliasDraft.trim();
-                if (!alias) {
-                  setError({ key: "connectors.aliasRequired" });
-                  return;
-                }
-                void connect(card.slug, alias);
-              }}
-            >
-              <input
-                autoFocus
-                value={aliasDraft}
-                maxLength={64}
-                onChange={(event) => setAliasDraft(event.target.value)}
-                placeholder={t("connectors.aliasPlaceholder")}
-                aria-label={accounts.length > 0
-                  ? t("connectors.aliasAriaAnother", { service: card.label })
-                  : t("connectors.aliasAriaNew", { service: card.label })}
-                className="h-8 min-w-0 flex-1 rounded-full bg-inset px-3 text-[13px] text-ink placeholder:text-ink-secondary focus:outline-none focus:ring-1 focus:ring-accent"
-              />
-              <button
-                type="submit"
-                disabled={busy || !aliasDraft.trim()}
-                className="inline-flex h-7 shrink-0 items-center rounded-full bg-accent px-3 text-[13px] font-medium leading-5 text-accent-ink disabled:opacity-40"
-              >
-                {t("connectors.action.continue")}
-              </button>
-            </form>
-          )}
-        </div>
+        {renderAuthorizationLink(card, tile)}
+        {renderAliasForm(card, tile)}
       </div>
     );
   }

@@ -104,7 +104,7 @@ export function AppsPage({ bot, derived }: PageContext) {
         {note && <NoteRow>{note}</NoteRow>}
         {canUseConnectedApps && apps.apps.map((app) => (
           <label key={app.slug} data-simple-app={app.slug} className={switchRowCls}>
-            <ServiceIcon key={`${app.card.logo}:${app.card.domain}`} card={app.card} className="size-7 shrink-0" />
+            <ServiceIcon key={`${app.card.logo}:${app.card.domain}`} card={app.card} plate className="size-7 shrink-0 rounded-[7px]" />
             <div className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{app.label}</div>
             <BotSwitch
               color={bot.color}

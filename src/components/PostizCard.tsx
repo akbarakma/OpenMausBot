@@ -267,15 +267,15 @@ export function PostizCard({ refreshKey = 0, onConnection }: {
   const offerConnect = status !== null && !connected && !blocked;
 
   return (
-    <div data-app-tile="postiz" data-postiz-state={status?.state ?? "loading"} className="flex min-w-0 flex-col rounded-xl px-2 py-2 transition-colors hover:bg-raised/40">
+    <div data-app-tile="postiz" data-postiz-state={status?.state ?? "loading"} className="flex min-h-[60px] min-w-0 flex-col justify-center rounded-xl bg-card px-3 py-2.5">
       <div className="flex items-center gap-3">
         <PostizIcon />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-[14px] font-semibold leading-5 text-ink">Postiz</span>
+            <span className="truncate text-[13px] font-medium leading-[18px] text-ink">Postiz</span>
             {connected && <Check size={13} strokeWidth={2.5} className="shrink-0 text-success" aria-label={t("apps.connected")} />}
           </div>
-          <p className="truncate text-[13px] leading-[18px] text-ink-secondary" title={description}>{description}</p>
+          <p className="truncate text-[12px] leading-4 text-ink-tertiary" title={description}>{description}</p>
         </div>
         {waiting ? (
           <button type="button" onClick={cancel} className={pill}>{t("mcp.auth.cancel")}</button>

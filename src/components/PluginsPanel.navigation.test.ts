@@ -61,10 +61,8 @@ vi.mock("./PostizCard", () => ({
   PostizCard: () => createElement("div", { "data-postiz-card": true }, "Postiz"),
 }));
 import { HOSTED_MCP_APPS } from "@/lib/hosted-mcp-apps";
-import { APPS_PREVIEW_COUNT, PluginsPanel, USED_BY_AVATAR_SIZE, botsUsingService } from "./PluginsPanel";
+import { APPS_PREVIEW_COUNT, PluginsPanel, botsUsingService } from "./PluginsPanel";
 import { connectedInventoryCopy } from "@/lib/connector-status";
-import { FACE_BOX } from "./cursor-face-data";
-import { MASCOT_BODIES } from "../../shared/mascot-bodies";
 
 const CARDS = 0;
 const CONFIGURED = 3;
@@ -78,13 +76,14 @@ const MODE = 4;
 const SEARCH = 15;
 const HOSTED_CONNECTED = 18;
 const TAB = 16;
+const OPEN_ROW = 26;
 
 type Node = ReactElement<{ children?: ReactNode; "aria-pressed"?: boolean; "data-apps-filter"?: string; onClick?: () => void; [key: string]: unknown }>;
 function nodes(value: ReactNode): Node[] {
   return Children.toArray(value).flatMap((child) => {
     if (!isValidElement(child)) return [];
     const node = child as Node;
-    return [node, ...nodes(node.props.children)];
+    return [node, ...nodes(node.props.children), ...nodes(node.props.action as ReactNode)];
   });
 }
 function render() {
@@ -98,7 +97,11 @@ function render() {
   const html = renderToStaticMarkup(createElement(Capture));
   return { html, nodes: nodes(tree) };
 }
-const chip = (tree: Node[], id: string) => tree.find((node) => node.props["data-apps-filter"] === id)!;
+const tabs = (tree: Node[]) => tree.find((node) => node.props.options !== undefined && node.props.label === "Apps to show")!;
+const rowOf = (tree: Node[], slug: string) => tree.find((node) => node.props.id === slug && node.props.onToggle !== undefined)!;
+const row = (tree: Node[], slug: string) => nodes(rowOf(tree, slug).props.children);
+const buttonNamed = (scope: Node[], text: string) => scope.find((node) => node.type === "button" && (node.props.children === text || node.props["aria-label"] === text));
+const categoryMenu = (tree: Node[]) => tree.find((node) => node.props.ariaLabel === "Categories")!;
 const card = (slug: string) => ({ slug, label: slug[0]!.toUpperCase() + slug.slice(1), blurb: `${slug} things`, logo: null, domain: null });
 const claude = { instanceId: "claude", capabilities: { composioMcp: true } } as unknown as InstanceInfo;
 const bot = (id: string, extra: Partial<Bot> = {}) => ({ id, name: id, hidden: false, modelSelection: { instanceId: "claude", model: "m" }, ...extra }) as unknown as Bot;
@@ -135,9 +138,9 @@ describe("Apps pop-up", () => {
   it("counts every connected hosted app among connected apps", () => {
     const everyApp = (connected: boolean) => Object.fromEntries(HOSTED_MCP_APPS.map((app) => [app.id, connected]));
     fixture.overrides.set(HOSTED_CONNECTED, everyApp(true));
-    expect(render().html).toContain(`${1 + HOSTED_MCP_APPS.length} connected`);
+    expect(render().html).toContain(`Connected ${1 + HOSTED_MCP_APPS.length}`);
     fixture.overrides.set(HOSTED_CONNECTED, { ...everyApp(false), [HOSTED_MCP_APPS[0].id]: true });
-    expect(render().html).toContain("2 connected");
+    expect(render().html).toContain("Connected 2");
   });
   it.each(HOSTED_MCP_APPS)("finds $label by its own name and shows no other hosted card", (app) => {
     fixture.overrides.set(SEARCH, app.label.toLowerCase());
@@ -161,7 +164,7 @@ describe("Apps pop-up", () => {
   });
   it("counts Whop and Agentcard both under Connected", () => {
     fixture.overrides.set(HOSTED_CONNECTED, { whop: true, agentcard: true });
-    expect(render().html).toContain("3 connected");
+    expect(render().html).toContain("Connected 3");
     fixture.overrides.set(TAB, "connected");
     const html = render().html;
     expect(html).toContain('data-hosted-app="whop"');
@@ -177,10 +180,12 @@ describe("Apps pop-up", () => {
     const wrapper = (tree: Node[]) => tree.find((node) => node.props["data-native-card"] === "postiz")!;
     const { html, nodes: tree } = render();
     expect(wrapper(tree).props.className).toBe("contents");
-    expect(tree.filter((node) => node.props["data-apps-category"]).map((node) => node.props["data-apps-category"])).toContain("Social");
-    expect(html).toContain("1 connected");
+    expect((categoryMenu(tree).props.items as Array<{ key: string }>).map((item) => item.key)).toContain("Social");
+    expect(html).toContain("Connected 1");
     fixture.overrides.set(POSTIZ_CONNECTED, true);
-    expect(render().html).toContain("2 connected");
+    expect(render().html).toContain("Connected 2");
+    expect(wrapper(render().nodes).props.className).toBe("hidden");
+    fixture.overrides.set(POSTIZ_CONNECTED, false);
     fixture.overrides.set(CATEGORY, "Social");
     const social = render();
     expect(wrapper(social.nodes).props.className).toBe("contents");
@@ -198,9 +203,9 @@ describe("Apps pop-up", () => {
     const { html, nodes: tree } = render();
     expect(nodes(wrapper(tree)).some((node) => node.props.onConnection !== undefined && node.props.refreshKey !== undefined)).toBe(true);
     expect(wrapper(tree).props.className).toBe("contents");
-    expect(html).toContain("1 connected");
+    expect(html).toContain("Connected 1");
     fixture.overrides.set(X_CONNECTED, true);
-    expect(render().html).toContain("2 connected");
+    expect(render().html).toContain("Connected 2");
     fixture.overrides.set(TAB, "connected");
     expect(wrapper(render().nodes).props.className).toBe("contents");
     fixture.overrides.set(X_CONNECTED, false);
@@ -216,9 +221,9 @@ describe("Apps pop-up", () => {
     const { html, nodes: tree } = render();
     expect(nodes(wrapper(tree)).some((node) => node.props.onConnection !== undefined && node.props.refreshKey !== undefined)).toBe(true);
     expect(wrapper(tree).props.className).toBe("contents");
-    expect(html).toContain("1 connected");
+    expect(html).toContain("Connected 1");
     fixture.overrides.set(EMAIL_CONNECTED, true);
-    expect(render().html).toContain("2 connected");
+    expect(render().html).toContain("Connected 2");
     fixture.overrides.set(TAB, "connected");
     expect(wrapper(render().nodes).props.className).toBe("contents");
     fixture.overrides.set(EMAIL_CONNECTED, false);
@@ -235,7 +240,9 @@ describe("Apps pop-up", () => {
     fixture.overrides.set(MODE, "managed");
     expect(tile(render().nodes)).toBeUndefined();
     fixture.overrides.set(STATUS, { twitter: { connected: true, accounts: [{ id: "ca_x", status: "ACTIVE" }] } });
-    expect(tile(render().nodes)).toBeDefined();
+    fixture.overrides.set(TAB, "connected");
+    expect(render().html).toContain('data-app-row="twitter"');
+    fixture.overrides.set(TAB, "marketplace");
     fixture.overrides.set(STATUS, {});
     fixture.overrides.set(MODE, "self-hosted");
     expect(tile(render().nodes)).toBeDefined();
@@ -327,14 +334,13 @@ describe("Apps pop-up", () => {
     vi.mocked(api).mockResolvedValueOnce({ removed: 1 }).mockResolvedValueOnce({ url: "https://auth.example.test/again" });
     const page = { opener: {}, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
     vi.stubGlobal("window", { open: () => page });
+    fixture.overrides.set(TAB, "connected");
+    fixture.overrides.set(OPEN_ROW, "gmail");
     const { html, nodes: tree } = render();
-    const tile = nodes(tree.find((node) => node.props["data-app-tile"] === "gmail"));
-    expect(tile.some((node) => node.props["aria-label"] === "Connected")).toBe(false);
-    expect(tile.some((node) => node.props.title === "Signed out. Reconnect to keep using it.")).toBe(true);
-    expect(html).not.toContain("1 connected");
-    const button = tile.find((node) => node.type === "button")!;
-    expect(button.props.children).toBe("Reconnect");
-    expect(tile.filter((node) => node.type === "button").map((node) => node.props.children)).not.toContain("Add account");
+    const tile = row(tree, "gmail");
+    expect(rowOf(tree, "gmail").props.subtitle).toBe("Signed out. Reconnect to keep using it.");
+    expect(html).toContain("Connected 0");
+    const button = buttonNamed(tile, "Reconnect")!;
     button.props.onClick!();
     await vi.waitFor(() => expect(page.location.replace).toHaveBeenCalledWith("https://auth.example.test/again"));
     expect(vi.mocked(api).mock.calls).toEqual([
@@ -388,6 +394,8 @@ describe("Apps pop-up", () => {
       const page = { opener: {}, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
       vi.stubGlobal("window", { open: () => page });
       fixture.overrides.set(CARDS, [card("slack")]);
+      fixture.overrides.set(TAB, "connected");
+      fixture.overrides.set(OPEN_ROW, "slack");
       fixture.overrides.set(9, "slack");
       fixture.overrides.set(10, "home");
       vi.mocked(api).mockReset();
@@ -413,10 +421,10 @@ describe("Apps pop-up", () => {
       { id: "ca_personal", alias: "personal", status: "ACTIVE" },
       { id: "ca_work", alias: "work", status: "FAILED" },
     ] } });
+    fixture.overrides.set(TAB, "connected");
+    fixture.overrides.set(OPEN_ROW, "gmail");
     const { html, nodes: tree } = render();
-    const tile = nodes(tree.find((node) => node.props["data-app-tile"] === "gmail"));
-    expect(tile.some((node) => node.props["aria-label"] === "Connected")).toBe(true);
-    expect(tile.find((node) => node.type === "button")!.props.children).toBe("Add account");
+    expect(row(tree, "gmail").some((node) => node.type === "button" && String(node.props.children).includes("Add another account"))).toBe(true);
     expect(html).toContain('aria-label="Reconnect work to Gmail"');
     expect(html).not.toContain('aria-label="Reconnect personal to Gmail"');
   });
@@ -430,13 +438,12 @@ describe("Apps pop-up", () => {
     vi.mocked(api).mockRejectedValueOnce(new Error("Add an account alias so the existing connection is not replaced"));
     const page = { opener: {}, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
     vi.stubGlobal("window", { open: () => page });
-    const initial = render();
-    const tile = initial.nodes.find((node) => node.props["data-app-tile"] === "gmail")!;
-    nodes(tile).find((node) => node.type === "button")!.props.onClick!();
+    fixture.overrides.set(TAB, "connected");
+    fixture.overrides.set(OPEN_ROW, "gmail");
+    buttonNamed(row(render().nodes, "gmail"), "Check status")!.props.onClick!();
     await Promise.resolve();
     const recovered = render();
-    const recoveredTile = recovered.nodes.find((node) => node.props["data-app-tile"] === "gmail")!;
-    expect(nodes(recoveredTile).some((node) => node.type === "form")).toBe(true);
+    expect(row(recovered.nodes, "gmail").some((node) => node.type === "form")).toBe(true);
     expect(recovered.html).toContain('aria-label="Label for another Gmail account"');
     expect(page.close).toHaveBeenCalledOnce();
     expect(page.location.replace).not.toHaveBeenCalled();
@@ -493,98 +500,83 @@ describe("Apps pop-up", () => {
     expect(active).toBe(opener);
   });
 
-  it("is titled Apps and shows app tiles and the MCP servers section on one view", () => {
+  it("is titled Apps, and Browse lists only what isn't connected yet, in one equal-height grid", () => {
     const { html } = render();
     expect(html).toContain(">Apps</h2>");
-    expect(html).toContain("Connect an app or your own MCP server once. Then choose which bots may use it.");
+    expect(html).not.toContain("Connect an app or your own MCP server once.");
     expect(html).toContain("glass-surface");
-    expect(html).toContain("@container");
-    expect(html).toContain("grid grid-cols-1 items-start gap-x-6 gap-y-1 @xl:grid-cols-2");
-    for (const slug of ["gmail", "slack", "notion"]) expect(html).toContain(`data-app-tile="${slug}"`);
-    expect(html.indexOf('data-app-tile="slack"')).toBeLessThan(html.indexOf('data-app-tile="gmail"'));
-    expect(html).toContain("MCP inventory");
-    expect(html).toContain('data-embedded="true"');
-    expect(html).not.toContain('role="tab"');
+    expect(html).toContain("grid grid-cols-1 gap-2 @xl:grid-cols-2");
+    for (const slug of ["gmail", "notion"]) expect(html).toContain(`data-app-tile="${slug}"`);
+    expect(html).not.toContain('data-app-tile="slack"');
+    expect(html).not.toContain("MCP inventory");
   });
 
-  it("filters with chips, keeping the MCP chip on the store's surface", () => {
+  it("switches between Connected and Browse, and the MCP manager returns to Connected", () => {
     const initial = render();
-    expect(chip(initial.nodes, "all").props["aria-pressed"]).toBe(true);
-    chip(initial.nodes, "mcp").props.onClick!();
-    expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "togglePlugins", open: true, surface: "mcp" });
+    expect(tabs(initial.nodes).props.value).toBe("browse");
+    (tabs(initial.nodes).props.onChange as (value: string) => void)("connected");
+    expect(fixture.overrides.get(TAB)).toBe("connected");
 
     fixture.surface = "mcp";
     const mcp = render();
-    expect(chip(mcp.nodes, "mcp").props["aria-pressed"]).toBe(true);
     expect(mcp.html).toContain("MCP inventory");
     expect(mcp.html).not.toContain("data-app-tile");
-    chip(mcp.nodes, "connected").props.onClick!();
+    (tabs(mcp.nodes).props.onChange as (value: string) => void)("connected");
     expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "togglePlugins", open: true, surface: "apps" });
   });
 
-  it("drops a selected category when a filter is chosen, so the MCP section comes back", () => {
+  it("drops a selected category when the tab changes", () => {
     fixture.overrides.set(20, "Design");
-    expect(render().html).not.toContain("MCP inventory");
-    chip(render().nodes, "mcp").props.onClick!();
+    (tabs(render().nodes).props.onChange as (value: string) => void)("connected");
     expect(fixture.overrides.get(20)).toBeNull();
-    expect(render().html).toContain("MCP inventory");
   });
 
-  it("shows only connected apps, and no MCP section, under Connected", () => {
-    fixture.overrides.set(16, "connected");
+  it("lists connected apps as rows under Connected, with the MCP servers group below", () => {
+    fixture.overrides.set(TAB, "connected");
     const { html, nodes: tree } = render();
-    expect(chip(tree, "connected").props["aria-pressed"]).toBe(true);
-    expect(html).toContain('data-app-tile="slack"');
-    expect(html).not.toContain('data-app-tile="gmail"');
-    expect(html).not.toContain("MCP inventory");
-    expect(html).toContain("1 connected");
+    expect(tabs(tree).props.value).toBe("connected");
+    expect(html).toContain('data-app-row="slack"');
+    expect(html).not.toContain('data-app-row="gmail"');
+    expect(html).not.toContain("data-app-tile");
+    expect(html).toContain("1 account · no bots yet");
+    expect(tree.find((node) => node.props.hostedCards)!.props.hostedCards).toHaveProperty("rows");
+    expect(html).toContain("Connected 1");
   });
 
-  it("groups the catalog into connected apps, category previews and every app, with a View all per section", () => {
+  it("filters Browse by one category menu instead of a row of pills", () => {
     const categorized = (slug: string, category: string) => ({ ...card(slug), categories: [category] });
     fixture.overrides.set(CARDS, [
       categorized("slack", "Communication"),
       categorized("gmail", "Communication"),
       ...Array.from({ length: 5 }, (_, index) => categorized(`doc${index}`, "Productivity")),
       categorized("figma", "Design"),
-      ...["Files", "Finance", "Social", "Analytics"].map((category) => categorized(category.toLowerCase(), category)),
     ]);
     const { html, nodes: tree } = render();
-    const headings = [...html.matchAll(/<h3 id="[^"]*"[^>]*>([^<]*)/g)].map((match) => match[1]);
-    // Postiz's own card lives in Social, so Social counts it beside the catalog's one social app.
-    expect(headings).toEqual(["Connected", "Productivity", "Communication", "Social", "All apps"]);
-    expect(tree.filter((node) => node.props["data-apps-category"]).map((node) => node.props["data-apps-category"])).toEqual(["Productivity", "Communication", "Social", "Analytics", "Design"]);
-    expect(html).toContain('aria-label="More categories"');
-    // The dialog clips overflow, so the menu must portal out of it rather than open in place.
-    expect(tree.find((node) => node.props.ariaLabel === "More categories")!.props.placement).toBeUndefined();
-    tree.find((node) => node.props["data-apps-category"] === "Design")!.props.onClick!();
+    expect([...html.matchAll(/<h3 id="[^"]*"[^>]*>([^<]*)/g)].map((match) => match[1])).toEqual(["All apps"]);
+    expect(html).not.toContain("data-apps-category=");
+    const items = categoryMenu(tree).props.items as Array<{ key: string; onSelect: () => void }>;
+    expect(items.map((item) => item.key).slice(0, 3)).toEqual(["all", "Productivity", "Communication"]);
+    items.find((item) => item.key === "Design")!.onSelect();
     const design = render();
     expect(design.html.match(/data-app-tile="(?!whop)[^"]*"/g)).toEqual(['data-app-tile="figma"']);
     expect([...design.html.matchAll(/<h3 id="[^"]*"[^>]*>([^<]*)/g)].map((match) => match[1])).toEqual(["Design"]);
-    expect(chip(design.nodes, "all").props["aria-pressed"]).toBe(false);
-    expect(design.nodes.find((node) => node.props["data-apps-category"] === "Design")!.props["aria-pressed"]).toBe(true);
-    fixture.overrides.set(20, null);
-    const again = render();
-    expect(again.html.match(/>View all</g)).toHaveLength(1);
-    const sections = again.nodes.filter((node) => node.props.viewAll);
-    expect(sections.map((node) => node.props.title)).toEqual(["Productivity"]);
-    (sections[0]!.props.viewAll as { onClick: () => void }).onClick();
-    expect(fixture.overrides.get(20)).toBe("Productivity");
   });
 
-  const MCP_SERVERS = 24, SUGGESTIONS = 28;
+  const MCP_SERVERS = 24, SUGGESTIONS = 31;
   const headings = (html: string) => [...html.matchAll(/<h3 id="[^"]*"[^>]*>([^<]*)/g)].map((match) => match[1]);
   const tiles = (html: string) => [...html.matchAll(/data-app-tile="([^"]*)"/g)].map((match) => match[1]).filter((slug) => !HOSTED_MCP_APPS.some((app) => app.id === slug));
   const server = (name: string, extra: Record<string, unknown> = {}) => ({ name, type: "http", url: `https://${name}.example/mcp`, headerKeys: [], enabled: true, ...extra });
   const suggestedAction = (tree: Node[]) => tree.find((node) => node.props.id === "apps-section-suggested")!.props.viewAll as { label: string; onClick: () => void } | undefined;
 
-  it("searches the whole catalog from the Connected view and from a category, not only what they show", () => {
+  it("searches only connected apps under Connected, and the whole catalog from a category in Browse", () => {
     fixture.overrides.set(TAB, "connected");
     fixture.overrides.set(SEARCH, "notion");
-    let { html, nodes: tree } = render();
-    expect(tiles(html)).toEqual(["notion"]);
-    expect(headings(html)).toEqual(["Search results"]);
-    expect(chip(tree, "connected").props["aria-pressed"]).toBe(true);
+    let { html } = render();
+    expect(tiles(html)).toEqual([]);
+    expect(html).not.toContain("data-app-row=");
+    fixture.overrides.set(SEARCH, "sla");
+    ({ html } = render());
+    expect(html).toContain('data-app-row="slack"');
 
     fixture.overrides.set(TAB, "marketplace");
     fixture.overrides.set(CATEGORY, "Design");
@@ -599,10 +591,10 @@ describe("Apps pop-up", () => {
     expect(tiles(render().html)).toEqual(["sheets"]);
   });
 
-  it("shows Suggested for you after Connected, the same tiles, with the on-demand button", () => {
+  it("shows Suggested for you first in Browse, the same tiles, with the on-demand button", () => {
     fixture.overrides.set(SUGGESTIONS, { cards: [card("notion"), card("gmail")], pick: "available" });
     const { html, nodes: tree } = render();
-    expect(headings(html).slice(0, 2)).toEqual(["Connected", "Suggested for you"]);
+    expect(headings(html).slice(0, 2)).toEqual(["Suggested for you", "All apps"]);
     expect(html).toContain('data-apps-section="apps-section-suggested"');
     expect(html.match(/data-app-tile="notion"/g)!.length).toBeGreaterThanOrEqual(2);
     expect(suggestedAction(tree)!.label).toBe("Show suggested");
@@ -641,20 +633,23 @@ describe("Apps pop-up", () => {
       server("off", { enabled: false }),
       server("hosted", { url: HOSTED_MCP_APPS[0]!.url, auth: "signed-in" }),
     ]);
-    expect(render().html).toContain("4 connected");
+    expect(render().html).toContain("Connected 4");
   });
 
-  it("hands the Connected view's search to the MCP tiles, and only there", () => {
+  it("hands the Connected view's search to the MCP rows, and only there", () => {
     fixture.overrides.set(MCP_SERVERS, [server("docs"), server("wiki")]);
-    const props = (tree: Node[]) => tree.find((node) => node.props.hostedCards)!.props.hostedCards as { ownServers?: { shown(one: unknown): boolean; manage(): void } };
-    expect(props(render().nodes).ownServers).toBeUndefined();
+    type Rows = { shown(one: unknown): boolean; manage(): void; add(): void };
+    const props = (tree: Node[]) => tree.find((node) => node.props.hostedCards)!.props.hostedCards as { rows?: Rows };
+    expect(props(render().nodes).rows).toBeUndefined();
     fixture.overrides.set(TAB, "connected");
     fixture.overrides.set(SEARCH, "wiki");
-    const { ownServers } = props(render().nodes);
-    expect(ownServers!.shown(server("wiki"))).toBe(true);
-    expect(ownServers!.shown(server("docs"))).toBe(false);
-    ownServers!.manage();
+    const { rows } = props(render().nodes);
+    expect(rows!.shown(server("wiki"))).toBe(true);
+    expect(rows!.shown(server("docs"))).toBe(false);
+    rows!.manage();
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "togglePlugins", open: true, surface: "mcp" });
+    rows!.add();
+    expect(fixture.overrides.get(27)).toBe(true);
   });
 
   it("doesn't call the Connected view empty while an MCP server is listed there", () => {
@@ -663,19 +658,25 @@ describe("Apps pop-up", () => {
     fixture.overrides.set(21, false); fixture.overrides.set(22, false); fixture.overrides.set(23, false);
     fixture.overrides.set(18, Object.fromEntries(HOSTED_MCP_APPS.map((app) => [app.id, false])));
     const emptyTitle = connectedInventoryCopy("ready").title;
-    expect(render().html).toContain(emptyTitle);
-    fixture.overrides.set(MCP_SERVERS, [server("docs")]);
     expect(render().html).not.toContain(emptyTitle);
+    expect(render().html).toContain("Pick an app under Browse.");
   });
 
-  it("pairs the search with an MCP servers pill and puts the connected count, with app icons, in the header", () => {
+  it("puts the connected count on the Connected tab, beside the search, with no MCP servers pill", () => {
     const { html, nodes: tree } = render();
-    expect(chip(tree, "mcp").props["aria-pressed"]).toBe(false);
-    const indicator = chip(tree, "connected");
-    expect(indicator.props["aria-pressed"]).toBe(false);
-    expect(html).toContain("1 connected");
-    indicator.props.onClick!();
-    expect(fixture.overrides.get(16)).toBe("connected");
+    expect(html).toContain("Connected 1");
+    expect(html).not.toContain('data-apps-filter="mcp"');
+    expect(tree.some((node) => node.type === "input")).toBe(true);
+  });
+
+  it("paints Connected from the saved cards before the catalog answers", () => {
+    fixture.overrides.set(CARDS, null);
+    fixture.overrides.set(25, [{ ...card("slack"), label: "Slack Saved" }]);
+    fixture.overrides.set(TAB, "connected");
+    const { html } = render();
+    expect(html).toContain('data-app-row="slack"');
+    expect(html).toContain("Slack Saved");
+    expect(html).not.toContain("Loading catalog");
   });
 
   it("caps the unsearched catalog so the MCP servers stay a short scroll away", () => {
@@ -690,55 +691,21 @@ describe("Apps pop-up", () => {
     fixture.bots = [bot("scout", { composio: false })];
     fixture.overrides.set(7, true);
     let { html } = render();
-    expect(html).toContain("Showing what was connected last time");
+    expect(html).toContain("Couldn&#x27;t re-check just now. Showing the last list.");
+    expect(html).not.toContain("bg-warning/10");
     fixture.overrides.set(7, false);
     ({ html } = render());
     expect(html).not.toContain("Settings → Access");
   });
 
-  it("names the bots that use a connected app", () => {
+  it("names the bots that use a connected app inside its row", () => {
     fixture.instances = [claude];
     fixture.bots = [bot("scout"), bot("quiet", { composio: false }), bot("narrow", { connectorTools: { gmail: { tools: "*" } } })];
+    fixture.overrides.set(TAB, "connected");
+    fixture.overrides.set(OPEN_ROW, "slack");
     const { html } = render();
-    expect(html).toContain('aria-label="Used by scout"');
+    expect(html).toContain("1 account · used by 1 bot");
+    expect(html).toMatch(/data-app-bots="slack"[^>]*>scout</);
     expect(botsUsingService(fixture.bots as Bot[], fixture.instances as InstanceInfo[], "gmail").map((entry) => entry.id)).toEqual(["scout", "narrow"]);
-  });
-
-  it("keeps each bot's avatar inside its round ring, whatever its shape", () => {
-    fixture.instances = [claude];
-    fixture.bots = [
-      bot("scout"),
-      bot("arrow", { mascotBody: "cursor" }),
-      bot("photo", { avatarUrl: "/api/attachments/photo.webp", avatarCrop: "square" }),
-    ];
-    const { nodes: tree } = render();
-    const rings = tree.filter((node) => node.props["data-used-by-avatar"] !== undefined);
-    expect(rings.map((ring) => ring.props["data-used-by-avatar"])).toEqual(["scout", "arrow", "photo"]);
-    for (const ring of rings) {
-      expect(String(ring.props.className).split(" ")).toEqual(expect.arrayContaining([
-        "flex", "size-5", "shrink-0", "items-center", "justify-center", "overflow-hidden", "rounded-full", "bg-menu", "ring-2", "ring-menu",
-      ]));
-      const avatar = Children.only(ring.props.children) as Node;
-      expect(avatar.props.size).toBe(USED_BY_AVATAR_SIZE);
-    }
-  });
-
-  it("draws them small enough that no mascot body reaches the ring", () => {
-    // CursorAvatar's viewBox is the face box plus 15 units on every side.
-    const box = FACE_BOX + 30;
-    const centre = FACE_BOX / 2;
-    for (const body of Object.values(MASCOT_BODIES)) {
-      const d = body.body.match(/ d="([^"]+)"/)![1]!;
-      expect(d.replace(/[-\d.\s]/g, ""), body.id).toMatch(/^[MCZ]+$/);
-      const [x, y, scale] = body.fit.match(/-?\d*\.?\d+/g)!.map(Number) as [number, number, number];
-      const numbers = d.match(/-?\d*\.?\d+/g)!.map(Number);
-      // A cubic stays inside its control points' hull and distance from the centre is convex, so the farthest control
-      // point bounds the outline.
-      let reach = 0;
-      for (let i = 0; i + 1 < numbers.length; i += 2) {
-        reach = Math.max(reach, Math.hypot(x + numbers[i]! * scale - centre, y + numbers[i + 1]! * scale - centre));
-      }
-      expect((reach / box) * USED_BY_AVATAR_SIZE, body.id).toBeLessThan(10);
-    }
   });
 });

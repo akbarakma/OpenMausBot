@@ -27,7 +27,7 @@ vi.mock("@/lib/connected-apps", () => ({
   connectorStatusMemory: () => null,
   rememberConnectorStatus: () => {},
 }));
-vi.mock("@/lib/connected-apps-cache", () => ({ readCachedInventory: () => null, writeCachedInventory: () => {} }));
+vi.mock("@/lib/connected-apps-cache", () => ({ readCachedInventory: () => null, writeCachedInventory: () => {}, readCachedAppCards: () => [], writeCachedAppCards: () => {} }));
 vi.mock("@/lib/connector-oauth", () => ({
   reserveConnectionPage: () => ({ open: async () => true, cancel: () => {} }),
   reusableConnectionUrl: () => null,
@@ -51,7 +51,11 @@ const open = async () => {
   await act(async () => root.render(createElement(PluginsPanel)));
   await flush();
 };
-const tile = () => host.querySelector<HTMLElement>('[data-app-tile="apollo"]')!;
+const tile = () => host.querySelector<HTMLElement>('[data-app-tile="apollo"], [data-app-row="apollo"]')!;
+const expand = async () => {
+  const header = tile().querySelector<HTMLButtonElement>("button[aria-expanded=false]");
+  if (header) await act(async () => { header.click(); });
+};
 const byLabel = (scope: ParentNode, label: string) =>
   Array.from(scope.querySelectorAll("button")).find((candidate) => candidate.textContent === label || candidate.getAttribute("aria-label") === label);
 const deletes = () => vi.mocked(api).mock.calls.filter((call) => (call[1] as RequestInit | undefined)?.method === "DELETE");
@@ -75,6 +79,7 @@ describe("disconnecting an app account", () => {
     const nativeConfirm = vi.fn(() => true);
     vi.stubGlobal("confirm", nativeConfirm);
     await open();
+    await expand();
     await act(async () => { byLabel(tile(), "Disconnect work from Apollo")!.click(); });
     expect(nativeConfirm).not.toHaveBeenCalled();
     expect(deletes()).toEqual([]);
@@ -89,6 +94,7 @@ describe("disconnecting an app account", () => {
 
   it("leaves the account connected when the confirm is cancelled", async () => {
     await open();
+    await expand();
     await act(async () => { byLabel(tile(), "Disconnect work from Apollo")!.click(); });
     const dialog = document.body.querySelector("[role=alertdialog]")!;
     await act(async () => { byLabel(dialog, "Cancel")!.click(); });

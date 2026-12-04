@@ -30,7 +30,7 @@ vi.mock("@/lib/connected-apps", () => ({
   connectorStatusMemory: () => null,
   rememberConnectorStatus: () => {},
 }));
-vi.mock("@/lib/connected-apps-cache", () => ({ readCachedInventory: () => null, writeCachedInventory: () => {} }));
+vi.mock("@/lib/connected-apps-cache", () => ({ readCachedInventory: () => null, writeCachedInventory: () => {}, readCachedAppCards: () => [], writeCachedAppCards: () => {} }));
 vi.mock("@/lib/connector-oauth", () => ({
   reserveConnectionPage: () => ({ open: async () => true, cancel: () => {} }),
   reusableConnectionUrl: (page?: { url: string } | null) => page?.url ?? null,
@@ -64,7 +64,11 @@ const open = async () => {
   await flush();
 };
 const toast = () => document.body.querySelector<HTMLElement>("[data-access-toast]");
-const tile = () => host.querySelector<HTMLElement>('[data-app-tile="apollo"]')!;
+const tile = () => host.querySelector<HTMLElement>('[data-app-tile="apollo"], [data-app-row="apollo"]')!;
+const expand = async () => {
+  const header = tile().querySelector<HTMLButtonElement>("button[aria-expanded=false]");
+  if (header) await act(async () => { header.click(); });
+};
 const button = (scope: ParentNode, label: string) => Array.from(scope.querySelectorAll("button")).find((candidate) => candidate.textContent === label || candidate.getAttribute("aria-label") === label)!;
 const prompt = () => host.querySelector<HTMLElement>("[data-app-grant-prompt]");
 const switchOf = (name: string) => prompt()!.querySelector<HTMLElement>(`[aria-label="${name} can use Apollo"]`)!;
@@ -221,6 +225,7 @@ describe("after connecting an app", () => {
     fixture.state.bots = [bot("scout", { connectorScopes: { apps: {} } }), bot("ada")];
     fixture.services = { apollo: { connected: false, accounts: [{ id: "ca_old", status: "EXPIRED", alias: "work" }] } };
     await open();
+    await expand();
     await click(button(tile(), "Reconnect"));
     await flush();
     await settlePoll();
@@ -233,7 +238,8 @@ describe("after connecting an app", () => {
     fixture.services = { apollo: { connected: true, accounts: [{ id: "ca_old", status: "ACTIVE" }] } };
     fixture.after = { connected: true, accounts: [{ id: "ca_old", status: "ACTIVE" }, { id: "ca_new", status: "ACTIVE" }] };
     await open();
-    await click(button(tile(), "Add account"));
+    await expand();
+    await click(button(tile(), "+ Add another account"));
     await type(tile().querySelector("form input") as HTMLInputElement, "second");
     await act(async () => { tile().querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await flush();
@@ -248,6 +254,7 @@ describe("changing which bots use an app", () => {
     fixture.state.bots = [bot("scout", { connectorScopes: { apps: {} } }), bot("ada", { connectorScopes: { apps: {} } })];
     fixture.services = { apollo: { connected: true, accounts: [{ id: "ca_old", status: "ACTIVE" }] } };
     await open();
+    await expand();
     await click(button(tile(), "Which bots can use Apollo?"));
     await click(switchOf("Scout"));
     if (how === "Close") await click(button(prompt()!, "Close"));
@@ -264,8 +271,8 @@ describe("the bots using a connected app", () => {
     fixture.state.bots = [bot("scout", { connectorScopes: { apps: { apollo: "write", slack: "write" } } }), bot("ada", { connectorScopes: { apps: { slack: "write" } } }), bot("off", { composio: false })];
     fixture.services = { apollo: { connected: true, accounts: [{ id: "ca_old", status: "ACTIVE" }] }, slack: { connected: true, accounts: [{ id: "ca_s", status: "ACTIVE" }] } };
     await open();
-    expect(tile().textContent).toContain("Used by Scout");
-    expect(tile().textContent).not.toContain("Ada");
+    await expand();
+    expect(tile().querySelector("[data-app-bots]")?.textContent).toBe("Scout");
     await click(button(tile(), "Which bots can use Apollo?"));
     expect(switchOf("Scout").getAttribute("aria-checked")).toBe("true");
     await click(switchOf("Scout"));
@@ -282,7 +289,8 @@ describe("the bots using a connected app", () => {
     fixture.state.bots = [bot("off", { composio: false }), bot("all")];
     fixture.services = { apollo: { connected: true, accounts: [{ id: "ca_old", status: "ACTIVE" }] }, slack: { connected: true, accounts: [{ id: "ca_s", status: "ACTIVE" }] } };
     await open();
-    expect(tile().textContent).toContain("Used by All");
+    await expand();
+    expect(tile().querySelector("[data-app-bots]")?.textContent).toBe("All");
     await click(button(tile(), "Which bots can use Apollo?"));
     await click(switchOf("All"));
     await click(button(prompt()!, "Done"));
@@ -291,6 +299,7 @@ describe("the bots using a connected app", () => {
     fixture.dispatch.mockClear();
     await act(async () => root.render(createElement(PluginsPanel)));
     await flush();
+    await expand();
     expect(tile().textContent).toContain("No bots yet");
   });
 
@@ -300,7 +309,8 @@ describe("the bots using a connected app", () => {
     fixture.state.bots = [bot("scout")];
     fixture.services = { apollo: { connected: true, accounts: [{ id: "ca_old", status: "ACTIVE" }] } };
     await open();
-    expect(tile().textContent).toContain("Used by Scout");
+    await expand();
+    expect(tile().querySelector("[data-app-bots]")?.textContent).toBe("Scout");
     expect(button(tile(), "Which bots can use Apollo?")).toBeUndefined();
   });
 });
@@ -313,6 +323,7 @@ describe("on a Team Cloud", () => {
     fixture.state.bots = [bot("scout", { composio: false, yourAccess: "edit" }), bot("ada", { composio: false, yourAccess: "chat" })];
     fixture.services = { apollo: { connected: true, accounts: [{ id: "ca_old", status: "ACTIVE" }] } };
     await open();
+    await expand();
     expect(tile().textContent).toContain("No bots yet");
     expect(button(tile(), "Which bots can use Apollo?")).toBeUndefined();
     expect(prompt()).toBeNull();
@@ -341,6 +352,7 @@ describe("on a Team Cloud", () => {
     fixture.state.bots = [bot("scout"), bot("maus", { defaultBot: { person: "ada@acme.test" } } as Partial<Bot>)];
     fixture.services = { apollo: { connected: true, accounts: [{ id: "ca_old", status: "ACTIVE" }] } };
     await open();
+    await expand();
     await click(button(tile(), "Which bots can use Apollo?"));
     expect(switchOf("Maus")).toBeNull();
     expect(switchOf("Scout")).not.toBeNull();

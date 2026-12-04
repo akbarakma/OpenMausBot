@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { CONNECTED_APPS_CACHE_KEY, readCachedInventory, writeCachedInventory } from "./connected-apps-cache";
+import { CONNECTED_APP_CARDS_KEY, CONNECTED_APPS_CACHE_KEY, readCachedAppCards, readCachedInventory, writeCachedAppCards, writeCachedInventory } from "./connected-apps-cache";
 
 const fakeStorage = (seed: Record<string, string> = {}): Storage => {
   const map = new Map(Object.entries(seed));
@@ -75,5 +75,16 @@ describe("connected apps cache", () => {
     const spy = vi.fn();
     expect(readCachedInventory(undefined)).toBeNull();
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the connected apps' names and logos, and drops a malformed card", () => {
+    const storage = fakeStorage();
+    const card = { slug: "gmail", label: "Gmail", blurb: "Mail", logo: "https://logo.test/gmail.png", domain: null, categories: ["Mail"] };
+    writeCachedAppCards([card], storage);
+    expect(readCachedAppCards(storage)).toEqual([{ slug: "gmail", label: "Gmail", blurb: "Mail", logo: "https://logo.test/gmail.png", domain: null }]);
+    storage.setItem(CONNECTED_APP_CARDS_KEY, JSON.stringify([{ slug: "x" }, { slug: "notion", label: "Notion", blurb: "", logo: null, domain: "notion.so" }]));
+    expect(readCachedAppCards(storage).map((entry) => entry.slug)).toEqual(["notion"]);
+    storage.setItem(CONNECTED_APP_CARDS_KEY, "not json");
+    expect(readCachedAppCards(storage)).toEqual([]);
   });
 });

@@ -79,3 +79,33 @@ export function writeCachedInventory(
   } catch {
   }
 }
+
+export interface CachedAppCard {
+  slug: string;
+  label: string;
+  blurb: string;
+  logo: string | null;
+  domain: string | null;
+}
+
+export const CONNECTED_APP_CARDS_KEY = "omb-connected-app-cards";
+
+const nullableString = (value: unknown) => value === null || typeof value === "string";
+
+export function readCachedAppCards(explicit?: Storage): CachedAppCard[] {
+  try {
+    const parsed: unknown = JSON.parse(store(explicit)?.getItem(CONNECTED_APP_CARDS_KEY) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((card): card is CachedAppCard => isRecord(card) && typeof card.slug === "string" && typeof card.label === "string"
+      && typeof card.blurb === "string" && nullableString(card.logo) && nullableString(card.domain));
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedAppCards(cards: readonly CachedAppCard[], explicit?: Storage): void {
+  try {
+    store(explicit)?.setItem(CONNECTED_APP_CARDS_KEY, JSON.stringify(cards.map(({ slug, label, blurb, logo, domain }) => ({ slug, label, blurb, logo, domain }))));
+  } catch {
+  }
+}

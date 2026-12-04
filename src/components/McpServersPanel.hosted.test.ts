@@ -36,7 +36,7 @@ let root: Root;
 let servers: Listing[];
 let testRequest: { resolve: (value: unknown) => void; signal?: AbortSignal } | null;
 let shown: (id: string) => boolean;
-let own: { shown(server: unknown): boolean; manage(): void } | undefined;
+let own: { open: string | null; toggle(id: string): void; shown(server: unknown): boolean; manage(): void; add(): void } | undefined;
 
 const settle = () => act(async () => { for (let turn = 0; turn < 5; turn += 1) await Promise.resolve(); });
 const card = (app: HostedApp) => host.querySelector<HTMLElement>(`[data-app-tile="${app.id}"]`)!;
@@ -50,7 +50,7 @@ async function mount() {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const Cards = () => McpServersPanel({ hostedCards: { shown, onConnections: () => {}, ...(own ? { ownServers: own } : {}) } });
+  const Cards = () => McpServersPanel({ hostedCards: { shown, onConnections: () => {}, ...(own ? { rows: own } : {}) } });
   await act(async () => root.render(createElement(Cards)));
   await settle();
 }
@@ -338,33 +338,45 @@ describe("hiding a hosted card", () => {
 
 describe("the person's own MCP servers in the Connected view", () => {
   const remote = (name: string, extra: Record<string, unknown> = {}) => ({ name, type: "http" as const, url: `https://${name}.example/mcp`, headerKeys: [], enabled: true, ...extra }) as unknown as Listing;
-  const tile = (name: string) => host.querySelector<HTMLElement>(`[data-mcp-tile][data-app-tile="${name}"]`);
+  const row = (name: string) => host.querySelector<HTMLElement>(`[data-app-row="${name}"]`);
+  const opened = (name: string) => { own = { ...own!, open: `mcp:${name}` }; };
 
-  beforeEach(() => { own = { shown: () => true, manage: vi.fn() }; });
+  beforeEach(() => { own = { open: null, toggle: vi.fn(), shown: () => true, manage: vi.fn(), add: vi.fn() }; });
 
-  it("lists each switched-on server as a tile, and leaves out the ones that are off and every hosted app's", async () => {
-    servers = [remote("docs"), { ...remote("off"), enabled: false }, listing(HOSTED_MCP_APPS[0]!, { enabled: true, auth: "signed-in" }), remote("postiz")];
+  it("lists every own server as a row, a switched-off one marked Off, and no hosted app that isn't connected", async () => {
+    servers = [remote("docs"), { ...remote("off"), enabled: false }, listing(HOSTED_MCP_APPS[0]!, { enabled: true, auth: "needs-sign-in" }), remote("postiz")];
     await mount();
-    expect(tile("docs")!.textContent).toContain("docs");
-    expect(tile("docs")!.querySelector('[aria-label="Connected"]')).not.toBeNull();
-    expect(tile("off")).toBeNull();
-    expect(tile(HOSTED_MCP_APPS[0]!.id)).toBeNull();
-    expect(host.querySelectorAll(`[data-app-tile="${HOSTED_MCP_APPS[0]!.id}"]`)).toHaveLength(1);
-    expect(tile("postiz")).toBeNull();
+    expect(row("docs")!.textContent).toContain("docs.example");
+    expect(row("off")!.textContent).toContain("Off");
+    expect(row(HOSTED_MCP_APPS[0]!.id)).toBeNull();
+    expect(row("postiz")).toBeNull();
+    expect(host.querySelector("[data-app-tile]")).toBeNull();
   });
 
-  it("lists a command-line server too", async () => {
+  it("shows a connected hosted app as a row in the same list", async () => {
+    servers = [listing(HOSTED_MCP_APPS[0]!, { enabled: true, auth: "signed-in" })];
+    await mount();
+    expect(row(HOSTED_MCP_APPS[0]!.id)!.textContent).toContain(HOSTED_MCP_APPS[0]!.label);
+  });
+
+  it("keeps a command-line server's command out of the row until it opens", async () => {
     servers = [{ name: "local", command: "npx", args: ["pkg"], envKeys: [], enabled: true } as unknown as Listing];
     await mount();
-    expect(tile("local")!.textContent).toContain("npx pkg");
+    expect(row("local")!.textContent).not.toContain("npx pkg");
+    expect(row("local")!.textContent).toContain("Command on your own server");
+    act(() => root.unmount());
+    host.remove();
+    opened("local");
+    await mount();
+    expect(row("local")!.textContent).toContain("npx pkg");
   });
 
-  it("lists one that needs a sign-in with its plain status and a way to sign in, but not as connected", async () => {
+  it("lists one that needs a sign-in with its plain status and a way to sign in", async () => {
     servers = [remote("docs", { auth: "needs-sign-in" })];
+    opened("docs");
     await mount();
-    expect(tile("docs")!.textContent).toContain("Needs sign-in");
-    expect(tile("docs")!.querySelector('[aria-label="Connected"]')).toBeNull();
-    await act(async () => { [...tile("docs")!.querySelectorAll("button")].find((element) => element.textContent?.trim() === "Sign in")!.click(); });
+    expect(row("docs")!.textContent).toContain("Needs sign-in");
+    await act(async () => { [...row("docs")!.querySelectorAll("button")].find((element) => element.textContent?.trim() === "Sign in")!.click(); });
     await settle();
     expect(fixture.runMcpSignIn).toHaveBeenCalledOnce();
   });
@@ -372,22 +384,32 @@ describe("the person's own MCP servers in the Connected view", () => {
   it("names the bots it is off for, and hands editing to the MCP servers view", async () => {
     fixture.store.bots = [{ id: "atlas", name: "Atlas", hidden: false }];
     servers = [remote("docs", { offFor: ["atlas"] })];
+    opened("docs");
     await mount();
-    expect(tile("docs")!.textContent).toContain("Atlas");
-    await act(async () => { [...tile("docs")!.querySelectorAll("button")].find((element) => element.textContent?.trim() === "Manage")!.click(); });
+    expect(row("docs")!.textContent).toContain("Atlas");
+    await act(async () => { [...row("docs")!.querySelectorAll("button")].find((element) => element.textContent?.trim() === "Manage")!.click(); });
     expect(own!.manage).toHaveBeenCalledOnce();
   });
 
-  it("leaves out what a search doesn't match, and shows none outside the Connected view", async () => {
-    servers = [remote("docs"), remote("wiki")];
-    own = { shown: (server) => (server as Listing).name === "wiki", manage: vi.fn() };
+  it("opens and closes a row through its header, and adds a server from the heading", async () => {
+    servers = [remote("docs")];
     await mount();
-    expect(tile("docs")).toBeNull();
-    expect(tile("wiki")).not.toBeNull();
+    await act(async () => { row("docs")!.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click(); });
+    expect(own!.toggle).toHaveBeenCalledWith("mcp:docs");
+    await act(async () => { [...host.querySelectorAll("button")].find((element) => element.textContent?.trim() === "+ Add MCP server")!.click(); });
+    expect(own!.add).toHaveBeenCalledOnce();
+  });
+
+  it("leaves out what a search doesn't match, and shows no rows outside the Connected view", async () => {
+    servers = [remote("docs"), remote("wiki")];
+    own = { ...own!, shown: (server) => (server as Listing).name === "wiki" };
+    await mount();
+    expect(row("docs")).toBeNull();
+    expect(row("wiki")).not.toBeNull();
     act(() => root.unmount());
     host.remove();
     own = undefined;
     await mount();
-    expect(host.querySelector("[data-mcp-tile]")).toBeNull();
+    expect(host.querySelector("[data-app-row]")).toBeNull();
   });
 });
