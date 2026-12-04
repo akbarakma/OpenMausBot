@@ -300,29 +300,27 @@ describe("profileMenuItems", () => {
     update: null,
     header: { name: "Ada Lovelace", line: "Pro · ada@example.com", avatar: null, onOpen: noop },
     plan: { key: "plan", label: "Plan & billing", onSelect: noop },
-    onSettings: noop, onShortcuts: noop, onAbout: noop, onHelp: noop, onFeedback: noop,
+    onSettings: noop,
     ...patch,
   });
 
-  it("starts with your account, then Phone & devices, Settings and Plan & billing, then Help after a divider", () => {
+  it("starts with your account, then Phone & devices, Settings and Plan & billing, with no Help or Announcements", () => {
     const items = build();
-    expect(items.map((item) => item.key)).toEqual(["account", "phone-devices", "settings", "plan", "support"]);
-    expect(items.filter((item) => item.separatorBefore).map((item) => item.key)).toEqual(["phone-devices", "support"]);
-    expect(items.find((item) => item.key === "support")!.submenu!.map((item) => item.key)).toEqual(["help", "shortcuts", "feedback", "about"]);
+    expect(items.map((item) => item.key)).toEqual(["account", "phone-devices", "settings", "plan"]);
+    expect(items.filter((item) => item.separatorBefore).map((item) => item.key)).toEqual(["phone-devices"]);
     expect(items[0]).toMatchObject({ label: "Ada Lovelace", subtitle: "Pro · ada@example.com", large: true, chevron: true });
   });
 
   it("only offers what this window has: no Phone & devices for a paired client, no Plan & billing without a plan", () => {
-    expect(build({ phone: null, plan: null }).map((item) => item.key)).toEqual(["account", "settings", "support"]);
+    expect(build({ phone: null, plan: null }).map((item) => item.key)).toEqual(["account", "settings"]);
   });
 
-  it("keeps Check for updates in Help in both modes, and raises a ready update to the top", () => {
+  it("shows an update only once it is ready, raised to the top", () => {
     const update = { key: "update", label: "Check for updates", onSelect: noop };
-    expect(build({ update }).find((item) => item.key === "support")!.submenu!.map((item) => item.key)).toEqual(["help", "shortcuts", "feedback", "update", "about"]);
+    expect(build({ update }).map((item) => item.key)).not.toContain("update");
     const raised = build({ update, updateTop: { label: "Update ready", action: "Restart" } });
     expect(raised[0]!.key).toBe("update");
     expect(raised[0]!.label).toBe("Update ready");
-    expect(raised.find((item) => item.key === "support")!.submenu!.map((item) => item.key)).not.toContain("update");
   });
 
   it("opens Your account from the header, whether signed in or not", () => {
@@ -338,30 +336,7 @@ describe("profileMenuItems", () => {
   });
 });
 
-describe("Announcements in the profile menu", () => {
-  const noop = () => {};
-  const build = (patch: Partial<Parameters<typeof profileMenuItems>[0]> = {}) => profileMenuItems({
-    phone: { key: "phone-devices", label: "Phone & devices", onSelect: noop },
-    update: null,
-    header: { name: "Ada", line: "Not signed in", avatar: null, onOpen: noop },
-    plan: { key: "plan", label: "Plan & billing", onSelect: noop },
-    onSettings: noop, onShortcuts: noop, onAbout: noop, onHelp: noop, onFeedback: noop,
-    ...patch,
-  });
-
-  it("sits first in Help's group, in Simple and in Advanced, red-dotted while one is new, lit while its page is open", () => {
-    const open = vi.fn();
-    const advanced = build({ announcements: { unread: true, active: false, onSelect: open } });
-    expect(advanced.map((item) => item.key)).toEqual(["account", "phone-devices", "settings", "plan", "announcements", "support"]);
-    expect(advanced.find((item) => item.key === "announcements")).toMatchObject({ label: "Announcements", attention: true, active: false, separatorBefore: true });
-    advanced.find((item) => item.key === "announcements")!.onSelect();
-    expect(open).toHaveBeenCalledOnce();
-    const simple = build({ simple: { tools: toolMenuItems({ activeView: "announcements", automationsNeedYou: false, onAutomations: noop, onTeamMap: noop }) },
-      announcements: { unread: false, active: true, onSelect: noop } });
-    expect(simple.map((item) => item.key)).toEqual(["account", "phone-devices", "settings", "automations", "team-map", "plan", "announcements", "support"]);
-    expect(simple.find((item) => item.key === "announcements")).toMatchObject({ attention: false, active: true, separatorBefore: true });
-  });
-
+describe("the account button for announcements", () => {
   it("raises the avatar's dot red, and names it on the button, while an announcement is new", () => {
     expect(accountDot({ automationsNeedYou: false, update: null, move: null, announcements: true })).toBe("danger");
     expect(accountDot({ automationsNeedYou: false, update: "news", move: null, announcements: true })).toBe("danger");
@@ -389,7 +364,7 @@ describe("Simple mode's account menu", () => {
     header: { name: "Ada", line: "Not signed in", avatar: null, onOpen: noop },
     plan: { key: "plan", label: "Plan & billing", onSelect: noop },
     simple: { tools },
-    onSettings: noop, onShortcuts: noop, onAbout: noop, onHelp: noop, onFeedback: noop,
+    onSettings: noop,
     ...patch,
   });
   const groups = (items: SidebarMenuItem[]) => items.reduce<string[][]>((all, item) => {
@@ -398,26 +373,22 @@ describe("Simple mode's account menu", () => {
     return all;
   }, []);
 
-  it("is the same menu as Advanced, with Automations and Team map in their own group between Settings and Plan & billing, and Help on its own", () => {
-    const items = build();
-    expect(groups(items)).toEqual([
+  it("is the same menu as Advanced, with Automations and Team map in their own group between Settings and Plan & billing", () => {
+    expect(groups(build())).toEqual([
       ["account"],
       ["phone-devices", "settings"],
       ["automations", "team-map"],
       ["plan"],
-      ["support"],
     ]);
-    expect(items.find((item) => item.key === "support")!.submenu!.map((item) => item.key)).toEqual(["help", "shortcuts", "feedback", "update", "about"]);
   });
 
-  it("raises an update that is ready or failed to its own top row with a pill, and keeps it out of support", () => {
+  it("raises an update that is ready or failed to its own top row with a pill", () => {
     const update = { key: "update", label: "Restart to update to MausBot 0.2.0", subtitle: "notes", attention: true, onSelect: noop };
     const items = build({ update, updateTop: { label: "Update ready", action: "Restart" } });
     expect(groups(items)[0]).toEqual(["update"]);
     expect(items[0]).toMatchObject({ label: "Update ready", subtitle: undefined, attention: false });
     expect(renderToStaticMarkup(createElement("div", null, items[0]!.trailing))).toContain(">Restart</span>");
     expect(items[1]!.separatorBefore).toBe(true);
-    expect(items.find((item) => item.key === "support")!.submenu!.map((item) => item.key)).not.toContain("update");
   });
 
   it("raises a downloaded or failed app update and a newer server, and nothing else", () => {
@@ -487,7 +458,6 @@ describe("Simple mode's account menu", () => {
       ["phone-devices", "settings"],
       ["automations", "team-map"],
       ["plan"],
-      ["support"],
     ]);
     expect(groups(build({ move, update, updateTop: { label: "Update ready", action: "Restart" } })).slice(0, 2)).toEqual([["cloud-move"], ["update"]]);
     expect(groups(build({ move: [] }))[0]).toEqual(["account"]);
@@ -508,8 +478,8 @@ describe("Simple mode's account menu", () => {
 
   it("puts the move's row first in Advanced's account menu too, under its own divider", () => {
     const move = [{ key: "cloud-move", label: "Moving to My Cloud…", title: "Moving your bots to My Cloud… 34 of 120 chats", onSelect: noop }];
-    expect(groups(build({ simple: undefined, move }))).toEqual([["cloud-move"], ["account"], ["phone-devices", "settings", "plan"], ["support"]]);
-    expect(groups(build({ simple: undefined }))).toEqual([["account"], ["phone-devices", "settings", "plan"], ["support"]]);
+    expect(groups(build({ simple: undefined, move }))).toEqual([["cloud-move"], ["account"], ["phone-devices", "settings", "plan"]]);
+    expect(groups(build({ simple: undefined }))).toEqual([["account"], ["phone-devices", "settings", "plan"]]);
   });
 
   it("draws a person instead of a question mark for someone with no name, at the trigger's own size", () => {
