@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import { hugBubble } from "@/lib/hug-bubble";
 import { createPortal } from "react-dom";
 import { ArrowLeftRight } from "lucide-react";
 import { api } from "@/state/api";
@@ -201,7 +202,7 @@ function Transcript({ a, b }: { a: string; b: string }) {
               <span className="mt-0.5 shrink-0">{bot && <BotAvatar bot={bot} state="happy" size={26} animated={false} />}</span>
               <div className="flex min-w-0 max-w-[86%] flex-col items-start gap-1">
                 <span className="px-1 text-[13px] font-semibold text-ink-secondary" style={bot ? nameColor(bot) : undefined}>{bot?.name}</span>
-                {line.text ? <div className={SIMPLE_BOT_BUBBLE}><ChatMarkdown text={line.text} /></div>
+                {line.text ? <div ref={hugBubble} className={SIMPLE_BOT_BUBBLE}><ChatMarkdown text={line.text} /></div>
                   : <div className="px-1 text-[13px] text-ink-secondary">{t(`chat.exchange.${line.status ?? "working"}`)}</div>}
                 {line.id.endsWith(":reply") && <span className="px-1 text-[12px] text-ink-tertiary">{formatTime(line.at)}</span>}
               </div>

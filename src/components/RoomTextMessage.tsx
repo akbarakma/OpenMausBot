@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
+import { hugBubble } from "@/lib/hug-bubble";
 import { formattedReplyWidth, isFormattedReply, splitReplyBlocks } from "@/lib/formatted-reply";
 import { intlLocale, t } from "@/lib/i18n";
 import { useReactor } from "@/lib/cloud-guest";
@@ -146,6 +147,7 @@ export const RoomTextMessage = memo(function RoomTextMessage({
           </MessageActions>
         )}
         <div
+          ref={tabled || (!simple && !user && isFormattedReply(m.text ?? "")) ? undefined : hugBubble}
           data-chat-bubble={simple ? "simple" : ""} data-look={user ? "user-bubble" : "bot-bubble"}
           className={cn(
             tabled ? "w-full" : "w-fit",

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { hugBubble } from "@/lib/hug-bubble";
 
 import { cn } from "@/lib/cn";
 import { introChips, introStaged, stageIntro, useWelcomingBot } from "@/lib/default-bot";
@@ -173,6 +174,7 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
       {bubbles.map((text, index) => (
         <div
           key={index}
+          ref={hugBubble}
           data-chat-bubble="simple"
           data-helper-line={index}
           {...(index === 3 ? { "data-helper-followup": "" } : {})}

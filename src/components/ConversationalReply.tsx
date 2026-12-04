@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { hugBubble } from "@/lib/hug-bubble";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { splitConversationalReply } from "../../shared/reply-style";
@@ -41,6 +42,7 @@ export function ConversationalReply({ segments, firstNew, citation, renderSegmen
       {segments.map((segment, index) => (
         <div
           key={index}
+          ref={hugBubble}
           data-reply-segment
           dir="auto"
           className={cn(

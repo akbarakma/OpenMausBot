@@ -1,4 +1,5 @@
 import { createContext, memo, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode } from "react";
+import { hugBubble } from "@/lib/hug-bubble";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { ThreadLinkContext } from "@/components/ThreadLinkMenu";
@@ -448,6 +449,7 @@ const Bubble = memo(function Bubble({
           </MessageActions>
         )}
         <div
+          ref={tabled || formatted || split || attachmentsOnly ? undefined : hugBubble}
           data-chat-bubble={simple ? "simple" : ""} data-look={user ? "user-bubble" : "bot-bubble"}
           className={cn(
             tabled ? "w-full" : "w-fit",
