@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n";
 import { SettingRow, Switch } from "./SettingsPrimitives";
 import { productName } from "@/lib/brand";
 import { Select } from "./Select";
+import { useRestAfter } from "./PersonalRestRow";
 
 type KeepWarm = NonNullable<ConfigStatus["cacheKeepWarm"]>;
 
@@ -16,7 +17,8 @@ export function CacheKeepWarmSettings() {
   const [error, setError] = useState("");
   const inFlight = useRef(false);
   const current = state.config?.cacheKeepWarm;
-  if (!current) return null;
+  const rest = useRestAfter();
+  if (!current || rest) return null;
   const save = async (next: KeepWarm) => {
     if (inFlight.current) return;
     inFlight.current = true;

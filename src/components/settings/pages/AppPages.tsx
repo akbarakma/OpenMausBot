@@ -18,6 +18,7 @@ import { DiagnosticsRow } from "../../DiagnosticsRow";
 import { NotificationRows } from "../../NotificationSettingsRows";
 import { OpenAtLoginRow } from "../../OpenAtLoginRow";
 import { PinnedPanelsSettings } from "../../PinnedPanelsSettings";
+import { RestAfterGroup, RestAfterRow } from "../../PersonalRestRow";
 import { RemoteComputerSection } from "../../RemoteComputerSection";
 import { SettingRow, SettingsGroup, SettingsLinkRow, SettingsRows, Switch } from "../../SettingsPrimitives";
 import { SkinPicker } from "../../SkinPicker";
@@ -48,6 +49,7 @@ export function AppPage() {
       <SettingsRows selectWidth={208}>
         <LanguageRow simple />
         <NotificationRows simple />
+        <RestAfterRow />
       </SettingsRows>
     </SettingsGroup>
   );
@@ -134,6 +136,7 @@ export function GeneralPage() {
         <SettingsRows>{window.ogb?.openAtLogin ? <OpenAtLoginRow simple /> : <InertRow title={t("settings.openAtLogin.title")} control={<Switch checked={false} tabIndex={-1} aria-label={t("settings.openAtLogin.title")} />} />}</SettingsRows>
       </SettingsGroup>
     )}
+    <RestAfterGroup />
     <SettingsGroup label={t("settings.general.privacy")} block="privacy">
       <SettingsRows><AnalyticsRow simple /></SettingsRows>
     </SettingsGroup>

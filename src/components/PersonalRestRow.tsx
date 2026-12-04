@@ -1,0 +1,53 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { t } from "@/lib/i18n";
+import { api } from "@/state/store";
+import { SettingRow, SettingsGroup, SettingsRows, Switch } from "./SettingsPrimitives";
+
+type Rest = { on: boolean };
+
+let current: boolean | null = null;
+let loading: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+const publish = (on: boolean | null) => { current = on; for (const listener of listeners) listener(); };
+
+function load(): Promise<void> {
+  loading ??= api<Rest>("/api/personal/rest").then((rest) => publish(rest.on), () => publish(null)).finally(() => { loading = null; });
+  return loading;
+}
+
+/** The server's "Rest after 3 hours" switch; null on a server without the one-chat fork, or before it answers. */
+export function useRestAfter(): boolean | null {
+  const on = useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => current, () => null);
+  useEffect(() => { void load(); }, []);
+  return on;
+}
+
+export function RestAfterRow() {
+  const on = useRestAfter();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  if (on === null) return null;
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      publish((await api<Rest>("/api/personal/rest", { method: "PUT", body: JSON.stringify({ on: !on }) })).on);
+    } catch {
+      setError(t("settings.rest.error"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <SettingRow title={t("settings.rest.title")} subtitle={t("settings.rest.subtitle")}
+      message={error ? <span role="alert" className="text-danger">{error}</span> : undefined}>
+      <Switch checked={on} disabled={saving} aria-label={t("settings.rest.title")} onClick={() => void save()} />
+    </SettingRow>
+  );
+}
+
+export function RestAfterGroup() {
+  const on = useRestAfter();
+  if (on === null) return null;
+  return <SettingsGroup label={t("settings.rest.group")} block="rest"><SettingsRows><RestAfterRow /></SettingsRows></SettingsGroup>;
+}
