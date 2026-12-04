@@ -170,7 +170,7 @@ export function createWarmSummaryHost(deps: WarmSummaryHostDeps) {
     },
     waiting: ({ threadId }) => { store.appendMessage(threadId, { role: "bot", kind: "activity", tool: { name: COMPACTION_STARTED_LINE, ok: true } }); },
     log: deps.log,
-  }, deps.keepWarmUntil);
+  });
 
   return {
     ...warm,

@@ -5170,7 +5170,7 @@ const cacheKeepWarm = createCacheKeepWarm({
     const bot = store.bot(botId);
     const workspace = cacheKeepWarmSettings(cfg);
     const on = bot?.cacheKeepWarm ?? workspace.enabled;
-    return bot ? restWindowMs(bot.cacheKeepWarm, on ? workspace.windowMinutes * 60_000 : null) : null;
+    return bot ? restWindowMs(on ? workspace.windowMinutes * 60_000 : null) : null;
   },
   ineligible: ({ threadId, botId, instanceId }) => {
     if (!store.bot(botId)) return "the bot was deleted";

@@ -78,13 +78,14 @@ below.
   time on bb-1, and a run or side job nobody watches gives it back after 30 s. Upstream's "Claude starts before you
   send" only starts an engine for a new conversation without a browser or connected apps, so it never fires for
   a bot's one chat.
-- **Rest after 3 hours.** A switch in General settings, saved as `restAfter3h` in `personal.json`
-  (`server/personal-rest.ts`). On, keep-warm holds every Claude chat's prompt cache for 3 hours after each turn,
-  whatever its own switch and window say, unless a bot turns keep-warm off. A chat upstream would summarize while
-  idle (over 100k tokens) is summarized one minute before that window ends, or 45 minutes after the turn when
-  keep-warm holds no window for it, and not at all when keep-warm stopped early or a turn started. A chat near the
-  engine's own compaction point (`soon` or `ahead`) is still summarized at once. Off, upstream's 3-minute idle
-  summary runs unchanged. While it is on, the keep-warm rows under Limits are hidden.
+- **Summarize before the cache goes cold.** A switch in General settings, saved as `restAfter3h` in
+  `personal.json` (`server/personal-rest.ts`). On, keep-warm sends no pings, whatever its own switch and window say.
+  A chat upstream would summarize while idle (over 100k tokens) is summarized 45 minutes after its last turn, while
+  the hour-long prompt cache of that turn still holds it. Pending summaries are saved in
+  `personal-rest-pending.json`, so a restart keeps them. A summary still waiting 55 minutes after the turn, for a busy
+  bot or a restart, is dropped, because the cache may be gone. A new turn cancels it. A chat near the engine's own
+  compaction point (`soon` or `ahead`) is still summarized at once. Off, upstream's 3-minute idle summary runs
+  unchanged. While it is on, the keep-warm rows under Limits are hidden.
 - **Skill paths.** A bot's prompt names a revisioned skill by its `.claude/skills/<name>` link, not its
   `.revisions/<hash>` folder, when the link resolves to that folder (`server/personal-skill-path.ts`). Every skill
   review rewrite made a new folder, so the prompt changed and the next turn re-wrote the whole prompt cache.
@@ -176,8 +177,8 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/browser-live.ts` | `streamPortWhileWorking` in `connect`, after `launchReady` and before the status check |
 | `server/host/browser.ts` | `devToolsUrlWhileWorking(port)` before the `cdp_url` relay in the live view's `devTools.url` |
 | `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient` |
-| `server/host/warm-summary-host.ts` | `createRestWarmSummary(…, deps.keepWarmUntil)` in place of `createWarmSummary` |
-| `server/index.ts` | `restWindowMs(bot.cacheKeepWarm, …)` around the window in the keep-warm `windowMs` dep |
+| `server/host/warm-summary-host.ts` | `createRestWarmSummary(…)` in place of `createWarmSummary` |
+| `server/index.ts` | `restWindowMs(…)` around the window in the keep-warm `windowMs` dep |
 | `server/index.ts` | `restRoutes` after `inboxMuteRoutes`, with the same owner test |
 | `server/skills.ts` | `stableSkillFile` around a manifest skill's path in `skillsSystemPrompt` |
 | `server/memory-upkeep.ts` | `topicsWithNotes` around `memoryTopicIndex` in the capture call's prompt |
