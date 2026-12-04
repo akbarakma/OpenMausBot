@@ -142,11 +142,11 @@ it("keeps Settings open when the window grows out of the phone layout", async ()
   expect(localStorage.getItem(SIDE_PANEL_OPEN_KEY)).toBe("computer");
 });
 
-it("opens the panel again after Settings closes it", async () => {
+it("keeps the panel open behind Settings", async () => {
   await start();
   await run({ type: "toggleComputer" });
   await run({ type: "toggleAppSettings", open: true });
-  expect(panel()).toBeNull();
+  expect(panel()).toBe("computer");
   expect(localStorage.getItem(SIDE_PANEL_OPEN_KEY)).toBe("computer");
 
   await run({ type: "toggleAppSettings", open: false });

@@ -88,7 +88,7 @@ describe("setup navigation", () => {
 
   it("opens the requested Plugins surface and remembers it on reopen", () => {
     const next = reducer({ ...initialState, settingsOpen: true }, { type: "togglePlugins", open: true, surface: "mcp" });
-    expect(next).toMatchObject({ pluginsOpen: true, pluginsSurface: "mcp", settingsOpen: false });
+    expect(next).toMatchObject({ pluginsOpen: true, pluginsSurface: "mcp", settingsOpen: true });
     const closed = reducer(next, { type: "togglePlugins", open: false });
     expect(reducer(closed, { type: "togglePlugins", open: true })).toMatchObject({ pluginsSurface: "mcp" });
   });
