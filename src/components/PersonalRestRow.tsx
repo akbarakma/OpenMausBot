@@ -15,7 +15,7 @@ function load(): Promise<void> {
   return loading;
 }
 
-/** The server's "Rest after 3 hours" switch; null on a server without the one-chat fork, or before it answers. */
+/** The server's "Summarize before the cache goes cold" switch; null on a server without the one-chat fork, or before it answers. */
 export function useRestAfter(): boolean | null {
   const on = useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => current, () => null);
   useEffect(() => { void load(); }, []);
