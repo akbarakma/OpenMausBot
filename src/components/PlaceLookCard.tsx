@@ -14,7 +14,7 @@ import { useSettingsPlace } from "./settings/settings-place";
  * kept on the place's own server for everyone there. Both start plain. This computer's colour is the app's own; a
  * Cloud's is the Admin's, so every app of theirs follows it, and a team member sees both and who may change them. A
  * browser knows no colour, only the picture. */
-export function PlaceLookRows() {
+export function PlaceLookRows({ picture = true }: { picture?: boolean }) {
   const look = usePlaceLook();
   // The place's name from the one source Settings, the rail and the title bar share: never the raw entry's "This Mac".
   const place = useSettingsPlace();
@@ -39,7 +39,7 @@ export function PlaceLookRows() {
           disabled={locked} offset="menu" none />
       </SettingRow>
     </div>}
-    <PlacePicture banner={state.config?.workspaceBanner ?? null} canChange={admin} subtitle={t("placeLook.pictureLine")} />
+    {picture && <PlacePicture banner={state.config?.workspaceBanner ?? null} canChange={admin} subtitle={t("placeLook.pictureLine")} />}
   </>;
 }
 

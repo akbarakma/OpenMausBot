@@ -86,7 +86,7 @@ const rowButton = (instanceId: string) => container.querySelector(`[data-simple-
 const moreCount = () => container.querySelector('[data-settings-disclosure="ai-more"]')?.textContent;
 
 describe("Settings → AI: a provider hidden from its own card", () => {
-  it("stays listed under More providers → Hidden, and Unhide brings it back with its row", async () => {
+  it("stays listed under Add a provider → Hidden, and Unhide brings it back with its row", async () => {
     await render();
     expect(rows()).toContain("kimi");
     await click(rowButton("kimi"));
@@ -97,7 +97,7 @@ describe("Settings → AI: a provider hidden from its own card", () => {
 
     expect(rows()).not.toContain("kimi");
     expect(hiddenRows()).toEqual(["kimi"]);
-    expect(moreCount()).toContain("More providers");
+    expect(moreCount()).toContain("Add a provider");
     // Hidden Kimi and the Google AI Studio row.
     expect(moreCount()).toContain("2");
     const hiddenRow = container.querySelector('[data-hidden-engine="kimi"]')!;
@@ -112,7 +112,7 @@ describe("Settings → AI: a provider hidden from its own card", () => {
     expect(hiddenRows()).toEqual([]);
   });
 
-  it("keeps the More providers row while every provider left in it is hidden", async () => {
+  it("keeps the Add a provider row while every provider left in it is hidden", async () => {
     server.hidden.add("kimi");
     fixture.state = { ...fixture.state, instances: [codex] };
     await render(false);
@@ -205,7 +205,7 @@ describe("Settings → AI lists every provider the app knows", () => {
   const instance = ([instanceId, driverKind]: [string, string], index: number, snapshot: InstanceInfo["snapshot"]): InstanceInfo => ({
     instanceId, driverKind, displayName: instanceId, snapshot, models: { default: "model", options: [] },
     ...(API_DRIVERS.has(driverKind) ? { access: "api" as const } : { cliDefault: instanceId }),
-    // Half sign in by account (the featured rows), half not (folded under More providers).
+    // Half sign in by account (the featured rows), half not (folded under Add a provider).
     ...(index % 2 === 0 ? { authentication: { method: "device-code" as const, signOut: true } } : {}),
   });
 

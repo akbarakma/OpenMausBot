@@ -67,7 +67,7 @@ describe("a saved key", () => {
   it("masks a saved key it has no hint for, never showing an empty field", () => {
     fixture.config = { treg: { configured: true } };
     const html = render({ id: "treg" });
-    expect(html).toMatch(/<span aria-hidden="true">••••••••<\/span>/);
+    expect(html).toMatch(/<span aria-hidden="true" class="truncate">••••••••<\/span>/);
     expect(html).not.toContain("<input");
   });
 

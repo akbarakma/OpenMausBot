@@ -3,13 +3,14 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ api: vi.fn(), dispatch: vi.fn(), admin: true as boolean | null, config: null as { cloudHome?: boolean; team?: { id: string; name: string } } | null }));
+const fixture = vi.hoisted(() => ({ api: vi.fn(), dispatch: vi.fn(), admin: true as boolean | null, advanced: true, config: null as { cloudHome?: boolean; team?: { id: string; name: string } } | null }));
 vi.mock("@/state/store", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/state/store")>(),
   api: fixture.api,
   useStore: () => ({ state: { bots: [{ id: "pepper", name: "Pepper" }, { id: "quill", name: "Quill" }], config: fixture.config }, dispatch: fixture.dispatch }),
 }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.admin }));
+vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fixture.advanced }));
 const { VaultSettings } = await import("./VaultSettings");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,6 +27,7 @@ beforeEach(() => {
   fixture.api.mockReset();
   fixture.dispatch.mockReset();
   fixture.admin = true;
+  fixture.advanced = true;
   fixture.config = null;
   host = document.createElement("div");
   document.body.append(host);
@@ -437,6 +439,20 @@ describe("Settings → Vault: keys and secrets", () => {
     expect(host.querySelector("[data-vault-keys]")!.textContent).toContain("AI and app keys");
     await act(async () => host.querySelector<HTMLButtonElement>("[data-vault-keys] button")!.click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "toggleAppSettings", open: true, section: "connections" });
+  });
+
+  it("in Simple, leaves out the keys link and a password manager that isn't connected, and keeps one that is", async () => {
+    fixture.advanced = false;
+    fixture.api.mockResolvedValueOnce(listed([]));
+    await render();
+    expect(host.querySelector("[data-vault-keys]")).toBeNull();
+    expect(host.querySelector('[data-settings-block="vault-more"]')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
+    fixture.api.mockResolvedValueOnce({ logins: [VAULT_LOGIN], onePassword: { connected: true, vaults: [], items: 1 } });
+    await render();
+    expect(host.querySelector('[data-settings-block="vault-more"]')).not.toBeNull();
+    expect(host.querySelector("[data-vault-keys]")).toBeNull();
   });
 });
 

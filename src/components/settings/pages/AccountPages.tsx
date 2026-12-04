@@ -33,24 +33,24 @@ export function AccountPage() {
   const sheet = window.ogb?.accountSheet;
   const computerBadge = <PlaceBadge place={{ kind: "computer", name: computer.name, color: null }} size={14} />;
   return <>
-    <SettingsGroup block="you">
+    {ctx.advanced && <SettingsGroup block="you">
       <SettingsRows>
         {elsewhere && computer.open
           ? <SettingsLinkRow title={t("settings.account.nameRow")} badge={computerBadge} value={t("settings.account.onPlace", { place: computer.name })} external onClick={computer.open} data={{ "data-account-name-row": "" }} />
           : <SettingsLinkRow title={t("settings.account.nameRow")} badge={<PlaceBadge place={place} size={14} />} value={profileLabel(profile)} onClick={() => go("bots", "about-you")} data={{ "data-account-name-row": "" }} />}
       </SettingsRows>
-    </SettingsGroup>
+    </SettingsGroup>}
     {bridge && <CloudAccountSettings part="account" advanced={ctx.advanced} linkRequest={state.appSettingsCloudLink} avatar={<YouAvatar size={32} />}
       onSignIn={() => dispatch({ type: "openCloudAdd", source: "app_settings", signIn: true })} />}
     {elsewhere && (
-      <SettingsGroup label={t("settings.account.mausbot", { app: productName() })} block="mausbot-account">
+      <SettingsGroup label={ctx.advanced ? t("settings.account.mausbot", { app: productName() }) : undefined} block="mausbot-account">
         <SettingsRows icons>
           {/* The same card as on This computer: who is signed in (live, it is the person's own), then the way to sign out
               or switch accounts, which happens on This computer, in Sign out's place. Refresh is This computer's only. */}
-          <SettingRow title={email ?? t("settings.account.signedIn")} leading={<YouAvatar size={32} />}
+          <SettingRow title={email ?? profile?.email ?? profileLabel(profile)} leading={<YouAvatar size={32} />}
             subtitle={summary.signedIn === false ? t("settings.account.notSignedIn") : t("settings.account.signedIn")}>{null}</SettingRow>
           {sheet && <SettingsLinkRow title={t("accounts.manage")} leading={<span aria-hidden="true" />} onClick={() => void sheet.open().catch(() => {})} data={{ "data-account-manage": "" }} />}
-          {computer.open && <SettingsLinkRow title={t("settings.account.fromHere", { place: computer.name })} leading={<span aria-hidden="true" />} external onClick={computer.open} data={{ "data-account-elsewhere": "" }} />}
+          {ctx.advanced && computer.open && <SettingsLinkRow title={t("settings.account.fromHere", { place: computer.name })} leading={<span aria-hidden="true" />} external onClick={computer.open} data={{ "data-account-elsewhere": "" }} />}
         </SettingsRows>
       </SettingsGroup>
     )}
@@ -77,7 +77,7 @@ export function AccountPage() {
         <SettingsRows><InertRow title={t("settings.account.orgSignIn")} control={<button type="button" className="ui-button" tabIndex={-1}>{t("settings.account.signIn")}</button>} /></SettingsRows>
       </SettingsGroup>
     )}
-    {ctx.desktop && !ctx.client && window.ogb?.updatesConsent && (
+    {ctx.advanced && ctx.desktop && !ctx.client && window.ogb?.updatesConsent && (
       <SettingsGroup label={t("settings.account.emails", { app: productName() })} block="emails">
         <SettingsRows><UpdatesConsentRow /></SettingsRows>
       </SettingsGroup>

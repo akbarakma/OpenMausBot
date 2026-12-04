@@ -39,8 +39,8 @@ export function KeyStatusChip({ status }: { status: KeyStatus }) {
 
 export function MaskedKey({ saved, label }: { saved: SavedState; label: string }) {
   return (
-    <span data-key-masked className={cn(KEY_FIELD, "block min-w-[min(100%,12rem)] flex-1 select-none truncate text-ink-secondary")}>
-      <span aria-hidden="true">{MASK}{saved.last4 ?? ""}</span>
+    <span data-key-masked className={cn(KEY_FIELD, "flex min-w-[min(100%,12rem)] flex-1 select-none items-center text-ink-secondary")}>
+      <span aria-hidden="true" className="truncate">{MASK}{saved.last4 ?? ""}</span>
       <span className="sr-only">{saved.last4 ? t("keys.row.endsIn", { label, last4: saved.last4 }) : t("keys.row.savedKey", { label })}</span>
     </span>
   );

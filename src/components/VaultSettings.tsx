@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, KeyRound, Loader2, LockKeyhole, ShieldCheck, Trash2 } from "lucide-react";
 
 import { loginHeldBackFor, normalizeLoginHost, type BitwardenStatus, type LoginBots, type LoginSummary, type OnePasswordItemRef, type OnePasswordStatus, type OnePasswordVault } from "../../shared/logins";
@@ -8,6 +8,8 @@ import { productName } from "@/lib/brand";
 import { addLogin, changeLogin, connectOnePassword, deleteLogin, disconnectOnePassword, grantOnePasswordItem, grantVault, refreshOnePassword } from "@/lib/logins";
 import { relativeTime } from "@/lib/memory";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import { cn } from "@/lib/cn";
 import { deleteSecret, listVault } from "@/lib/vault";
 import { useStore } from "@/state/store";
 import { Segmented } from "./bot-panel/rows";
@@ -47,6 +49,7 @@ function rowsOf(logins: LoginSummary[], secrets: Array<VaultSecret | LinkedSecre
 }
 
 export function VaultSettings() {
+  const advanced = useAdvancedMode();
   const { state, dispatch } = useStore();
   const ownerOrAdmin = useOwnerOrAdmin();
   const member = ownerOrAdmin === false && Boolean(state.config?.team);
@@ -59,6 +62,13 @@ export function VaultSettings() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(false); };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [menu]);
   const [more, setMore] = useState(false);
   const [adding, setAdding] = useState<Adding>(null);
   const [site, setSite] = useState("");
@@ -225,7 +235,7 @@ export function VaultSettings() {
     <div className="flex flex-col gap-6" aria-busy={logins === null || busy} data-vault>
       <SettingsGroup label={t("settings.vault.saved")} block="saved-list"
         description={member ? t("settings.vault.memberSubtitle") : state.config?.cloudHome === true ? <span data-logins-cloud-own>{t("settings.logins.cloudOwn")}</span> : undefined}
-        actions={member ? undefined : <div className="relative">
+        actions={member ? undefined : <div ref={menuRef} className="relative">
           <button type="button" className="ui-button gap-1" disabled={logins === null} aria-expanded={menu} onClick={() => setMenu(!menu)}
             onKeyDown={(event) => { if (event.key === "Escape") setMenu(false); }}>
             {t("settings.vault.add")}<ChevronDown size={12} aria-hidden="true" />
@@ -240,11 +250,11 @@ export function VaultSettings() {
         </div>}
         footnote={member ? undefined : <>{t("settings.vault.limitsShort")}{" "}<LearnMore onClick={() => setMore((open) => !open)} />{more && <span className="mt-1 block">{t("settings.logins.limits")}</span>}</>}>
         {!empty && (
-          <div className="flex flex-wrap items-center gap-3 px-4">
-            {!member && <Segmented label={t("settings.vault.filter")} attr="data-vault-filter" value={filter} onChange={setFilter}
-              options={[{ value: "all", label: t("settings.vault.filter.all") }, { value: "logins", label: t("settings.vault.filter.logins") }, { value: "secrets", label: t("settings.vault.filter.secrets") }]} />}
+          <div className="flex flex-wrap items-center gap-2">
+            {!member && <div className="w-full sm:w-[320px]"><Segmented label={t("settings.vault.filter")} attr="data-vault-filter" value={filter} onChange={setFilter}
+              options={[{ value: "all", label: t("settings.vault.filter.all") }, { value: "logins", label: t("settings.vault.filter.logins") }, { value: "secrets", label: t("settings.vault.filter.secrets") }]} /></div>}
             <input data-vault-search type="text" value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" spellCheck={false}
-              placeholder={t("settings.vault.search")} aria-label={t("settings.vault.search")} className={`${SETTINGS_INPUT} ms-auto h-7 max-w-[200px]`} />
+              placeholder={t("settings.vault.search")} aria-label={t("settings.vault.search")} className={cn(SETTINGS_INPUT, "h-9 min-w-[160px] flex-1 rounded-full px-3")} />
           </div>
         )}
         <SettingsRows>
@@ -279,14 +289,14 @@ export function VaultSettings() {
         {keysOff.length > 0 && <p role="status" className="px-4 text-[12px] leading-4 text-warning" data-vault-keys-off>{t("settings.vault.secret.keyOff", { servers: keysOff.join(", ") })}</p>}
         {error && <p role="alert" className="px-4 text-[12px] leading-4 text-danger">{error}</p>}
       </SettingsGroup>
-      {!member && <SettingsGroup label={t("settings.vault.elsewhere")} block="vault-more">
+      {!member && (advanced || onePassword.connected || bitwarden?.connected) && <SettingsGroup label={t("settings.vault.elsewhere")} block="vault-more">
         <SettingsRows>
-          <div data-vault-keys className="contents">
+          {advanced && <div data-vault-keys className="contents">
             <SettingsLinkRow title={t("settings.vault.keys.title")} subtitle={t("settings.vault.keys.hintShort", { app: productName() })} onClick={() => dispatch({ type: "toggleAppSettings", open: true, section: "connections" })} />
-          </div>
-          <OnePasswordConnection status={onePassword} disabled={logins === null} bots={bots} botNames={botNames} team={Boolean(state.config?.team)}
-            onChange={async (next) => { setOnePassword(next); await load(); }} />
-          {bitwarden && <BitwardenConnection status={bitwarden} disabled={logins === null} team={Boolean(state.config?.team)}
+          </div>}
+          {(advanced || onePassword.connected) && <OnePasswordConnection status={onePassword} disabled={logins === null} bots={bots} botNames={botNames} team={Boolean(state.config?.team)}
+            onChange={async (next) => { setOnePassword(next); await load(); }} />}
+          {bitwarden && (advanced || bitwarden.connected) && <BitwardenConnection status={bitwarden} disabled={logins === null} team={Boolean(state.config?.team)}
             onChange={async (next) => { setBitwarden(next); await load(); }} />}
         </SettingsRows>
       </SettingsGroup>}

@@ -23,6 +23,8 @@ import { SettingRow, SettingsGroup, SettingsLinkRow, SettingsRows, Switch } from
 import { SkinPicker } from "../../SkinPicker";
 import { TalkShortcutRow } from "../../TalkShortcutRow";
 import { useSkinChoice, ThemeRow } from "../../ThemeRow";
+import { PlaceLookRows } from "../../PlaceLookCard";
+import { DefaultBotSidebarRow } from "../../DefaultBotControls";
 import { WindowFrameRow } from "../../WindowFrameRow";
 import { resolveSkin, SKINS } from "@/lib/skins";
 import { versionLine } from "../settings-context";
@@ -41,6 +43,14 @@ export function AppPage() {
   const desk = ctx.desktop && !ctx.client;
   const computer = useSwitchToComputer();
   const appVersionLine = versionLine(desktopAppVersion());
+  if (!ctx.advanced) return (
+    <SettingsGroup block="typing">
+      <SettingsRows selectWidth={208}>
+        <LanguageRow simple />
+        <NotificationRows simple />
+      </SettingsRows>
+    </SettingsGroup>
+  );
   return <>
     {ctx.desktop && (
       <SettingsGroup label={t("settings.updates.title")} block="updates">
@@ -54,28 +64,17 @@ export function AppPage() {
         </SettingsRows>
       </SettingsGroup>
     )}
-    {/* Simple keeps language and notifications here, since General is an Advanced page. */}
-    {!ctx.advanced && (
-      <SettingsGroup label={t("settings.app.languageNotifications")} block="typing">
-        <SettingsRows selectWidth={208}>
-          <LanguageRow simple />
-          <NotificationRows simple />
-        </SettingsRows>
-      </SettingsGroup>
-    )}
-    {/* Your computers is Advanced: in Simple the rail switches places, and the page stays one window tall. */}
-    {ctx.desktop && ctx.advanced && (window.ogb?.environments
+    {ctx.desktop && (window.ogb?.environments
       ? <ConnectedWorkspacesSettings label={t("settings.app.computers")} description={t("settings.app.computersLine")} />
       : !ctx.client && <PlacesFromHere />)}
-    {ctx.desktop && ctx.advanced && <RemoteComputerSection hideWhenUnavailable legacyOnly />}
+    {ctx.desktop && <RemoteComputerSection hideWhenUnavailable legacyOnly />}
     <SettingsGroup label={t("sidebar.menu.helpShort")} block="help">
       <SettingsRows>
         <SettingsLinkRow title={t("sidebar.menu.help")} external onClick={() => void openExternalLink(HELP_CENTER_URL)} />
-        {/* Simple keeps the Help card short: feedback, shortcuts and the tour are in the outer menu's Help too. */}
-        {ctx.advanced && <SettingsLinkRow title={t("sidebar.menu.feedback")} external onClick={() => void openExternalLink(FEEDBACK_URL)} />}
-        {ctx.advanced && <SettingsLinkRow title={t("sidebar.menu.shortcuts")} onClick={() => { dispatch({ type: "toggleAppSettings", open: false }); dispatch({ type: "toggleShortcuts", open: true }); }} />}
-        {ctx.advanced && !ctx.client && <ReplayTourRow />}
-        {desk && ctx.advanced && (window.ogb?.exportDiagnostics ? <DiagnosticsRow simple /> : <InertRow title={t("settings.app.diagnostics")}
+        <SettingsLinkRow title={t("sidebar.menu.feedback")} external onClick={() => void openExternalLink(FEEDBACK_URL)} />
+        <SettingsLinkRow title={t("sidebar.menu.shortcuts")} onClick={() => { dispatch({ type: "toggleAppSettings", open: false }); dispatch({ type: "toggleShortcuts", open: true }); }} />
+        {!ctx.client && <ReplayTourRow />}
+        {desk && (window.ogb?.exportDiagnostics ? <DiagnosticsRow simple /> : <InertRow title={t("settings.app.diagnostics")}
           control={<button type="button" className="ui-button" tabIndex={-1}>{t("settings.diagnostics.export")}</button>} />)}
         <div data-settings-block="about" className="contents">
           <SettingsLinkRow title={t("settings.app.about", { app: productName() })} onClick={() => setAbout(true)} />
@@ -152,8 +151,8 @@ function ThemePickerRow({ open, onToggle }: { open: boolean; onToggle: () => voi
 }
 
 export function AppearancePage() {
-  const { ctx, place, go, anchor } = useSettingsShell();
-  const [themes, setThemes] = useState(anchor === "themes");
+  const { ctx, anchor } = useSettingsShell();
+  const [themes, setThemes] = useState(anchor === "themes" || anchor === "custom-themes");
   return <>
     <SettingsGroup label={t("settings.appearance.look")} block="look">
       <SettingsRows>
@@ -161,10 +160,11 @@ export function AppearancePage() {
         <ThemePickerRow open={themes} onToggle={() => setThemes((open) => !open)} />
         {themes && <div data-settings-block="themes" className="p-4"><SkinPicker /></div>}
         <ColorUserBubblesRow simple />
-        {!ctx.client && <SettingsLinkRow title={t("placeLook.sidebarColor")} value={place.name} badge={<PlaceBadge place={place} size={14} />} onClick={() => go("overview", "sidebar")} data={{ "data-settings-door": "sidebar-color" }} />}
+        {!ctx.client && <PlaceLookRows picture={ctx.advanced} />}
+        <DefaultBotSidebarRow simple />
       </SettingsRows>
     </SettingsGroup>
-    <CustomThemesSettings />
+    {themes && <CustomThemesSettings />}
     <SettingsGroup label={t("settings.appearance.chat")} block="chat">
       <SettingsRows>
         {!ctx.client && <ToolCallsRow />}

@@ -35,11 +35,11 @@ describe("the pages", () => {
   });
 
   it.each(["local only", "This computer, with My Cloud", "My Cloud's page in the desktop window", "My Cloud in a browser (owner)"] as const)(
-    "shows Simple's ten entries for %s", (who) => {
-      expect(ids({ ...PEOPLE[who], advanced: false })).toEqual(["overview", "phone", "ai", "vault", "usage", "transfer", "account", "plan", "app", "appearance"]);
+    "shows Simple's seven entries for %s", (who) => {
+      expect(ids({ ...PEOPLE[who], advanced: false })).toEqual(["overview", "ai", "vault", "account", "plan", "app", "appearance"]);
     });
 
-  it("is shorter in Simple: the four Advanced pages come back in Advanced, in place", () => {
+  it("is shorter in Simple: the Advanced pages come back in Advanced, in place", () => {
     const simple = ids(fullContext({ advanced: false }));
     for (const page of ADVANCED_PAGES) expect(simple).not.toContain(page);
     expect(ids(fullContext()).filter((id) => simple.includes(id))).toEqual(simple);
@@ -49,10 +49,10 @@ describe("the pages", () => {
     const simple = fullContext({ advanced: false });
     expect(resolveSettingsTarget("general", simple)).toEqual({ page: "general", advanced: true });
     expect(resolveSettingsTarget("activity", simple)).toEqual({ page: "data", anchor: "activity", advanced: true });
-    expect(resolveSettingsTarget("backups", simple)).toEqual({ page: "transfer", anchor: "take-out" });
-    expect(resolveSettingsTarget("import", simple)).toEqual({ page: "transfer", anchor: "bring-in" });
+    expect(resolveSettingsTarget("backups", simple)).toEqual({ page: "transfer", anchor: "take-out", advanced: true });
+    expect(resolveSettingsTarget("import", simple)).toEqual({ page: "transfer", anchor: "bring-in", advanced: true });
     expect(resolveSettingsTarget("decisionModel", simple)).toEqual({ page: "ai", anchor: "routing", advanced: true });
-    expect(resolveSettingsTarget("phone", simple)).toEqual({ page: "phone" });
+    expect(resolveSettingsTarget("phone", simple)).toEqual({ page: "phone", advanced: true });
     expect(needsAdvanced({ page: "general" }, fullContext())).toBe(false);
   });
 
@@ -72,17 +72,17 @@ describe("the pages", () => {
       expect(hit!.advanced, query).toBe(true);
     }
     expect(find("spending", simple)[0]).toMatchObject({ entry: { page: "usage" } });
-    expect(find("spending", simple)[0]?.advanced).toBeUndefined();
+    expect(find("spending", simple)[0]?.advanced).toBe(true);
     expect(find("language", simple)[0]?.entry.page).toBe("app");
-    expect(find("backups", simple)[0]).toMatchObject({ entry: { page: "transfer" }, advanced: undefined });
+    expect(find("backups", simple)[0]).toMatchObject({ entry: { page: "transfer" }, advanced: true });
   });
 
-  it("finds Your other computers without Advanced mode, on this computer only", () => {
+  it("finds Your other computers in either mode, on this computer only, marked Advanced in Simple", () => {
     for (const advanced of [false, true]) {
       for (const query of ["other computers", "another computer", "tailscale", "your other", "laptop"]) {
         const hit = find(query, fullContext({ advanced })).find((found) => found.entry.id === "other-computers");
         expect(hit, query).toMatchObject({ entry: { page: "phone", anchor: "computers" }, elsewhere: false });
-        expect(hit!.advanced, query).toBeUndefined();
+        expect(hit!.advanced, query).toBe(advanced ? undefined : true);
       }
       expect(find("tailscale", fullContext({ advanced }))[0]?.entry.id).toBe("other-computers");
     }
@@ -182,14 +182,14 @@ describe("search", () => {
 
   describe.each([["Simple", false], ["Advanced", true]] as const)("Import & export in %s", (_mode, advanced) => {
     const owner = fullContext({ advanced });
-    it.each(["grok", "grok bot", "move from"])("puts Move from Grok Bot first for “%s”, with no Advanced tag", (query) => {
-      expect(find(query, owner)[0]).toMatchObject({ entry: { id: "grok-move", page: "transfer", anchor: "grok-move" }, advanced: undefined });
+    it.each(["grok", "grok bot", "move from"])("puts Move from Grok Bot first for “%s”, tagged Advanced only in Simple", (query) => {
+      expect(find(query, owner)[0]).toMatchObject({ entry: { id: "grok-move", page: "transfer", anchor: "grok-move" }, advanced: advanced ? undefined : true });
     });
 
     it.each(["import", "bring", "export", "backup", "restore"])("lands “%s” on Import & export", (query) => {
       const hit = find(query, owner)[0];
       expect(hit?.entry.page, query).toBe("transfer");
-      expect(hit?.advanced, query).toBeUndefined();
+      expect(hit?.advanced, query).toBe(advanced ? undefined : true);
     });
 
     it("finds each row by its natural words", () => {

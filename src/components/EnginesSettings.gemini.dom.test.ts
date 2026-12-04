@@ -55,7 +55,7 @@ const type = async (input: HTMLInputElement, value: string) => {
 };
 
 describe("Settings → AI → Providers: Google AI Studio (#6352)", () => {
-  it("offers Google AI Studio under More providers and adds its key as a Gemini server", async () => {
+  it("offers Google AI Studio under Add a provider and adds its key as a Gemini server", async () => {
     await render();
     expect(studio()?.textContent).toContain("Google AI Studio");
     await click(studio()!.querySelector("button"));
