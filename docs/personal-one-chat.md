@@ -78,6 +78,19 @@ below.
   time on bb-1, and a run or side job nobody watches gives it back after 30 s. Upstream's "Claude starts before you
   send" only starts an engine for a new conversation without a browser or connected apps, so it never fires for
   a bot's one chat.
+- **Rest after 3 hours.** A switch in General settings, saved as `restAfter3h` in `personal.json`
+  (`server/personal-rest.ts`). On, keep-warm holds every Claude chat's prompt cache for 3 hours after each turn,
+  whatever its own switch and window say, unless a bot turns keep-warm off. A chat upstream would summarize while
+  idle (over 100k tokens) is summarized one minute before that window ends, or 45 minutes after the turn when
+  keep-warm holds no window for it, and not at all when keep-warm stopped early or a turn started. A chat near the
+  engine's own compaction point (`soon` or `ahead`) is still summarized at once. Off, upstream's 3-minute idle
+  summary runs unchanged. While it is on, the keep-warm rows under Limits are hidden.
+- **Skill paths.** A bot's prompt names a revisioned skill by its `.claude/skills/<name>` link, not its
+  `.revisions/<hash>` folder, when the link resolves to that folder (`server/personal-skill-path.ts`). Every skill
+  review rewrite made a new folder, so the prompt changed and the next turn re-wrote the whole prompt cache.
+- **Memory capture.** The capture step's topic list carries what the topic files already say, newest first, up to
+  12,000 characters (`server/personal-capture-topics.ts`). It saw only MEMORY.md, so a fact the bot had filed in a
+  topic file came back reworded, or in a new thin topic file.
 - **Check-backs.** Upstream's `check_back` is refused unless a person started the turn, so a bot sets one only in
   its main chat, and it wakes there.
 - **Live browser.** agent-browser 0.37 runs one command per browser at a time, so upstream's live view waits behind
@@ -163,6 +176,11 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/browser-live.ts` | `streamPortWhileWorking` in `connect`, after `launchReady` and before the status check |
 | `server/host/browser.ts` | `devToolsUrlWhileWorking(port)` before the `cdp_url` relay in the live view's `devTools.url` |
 | `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient` |
+| `server/host/warm-summary-host.ts` | `createRestWarmSummary(…, deps.keepWarmUntil)` in place of `createWarmSummary` |
+| `server/index.ts` | `restWindowMs(bot.cacheKeepWarm, …)` around the window in the keep-warm `windowMs` dep |
+| `server/index.ts` | `restRoutes` after `inboxMuteRoutes`, with the same owner test |
+| `server/skills.ts` | `stableSkillFile` around a manifest skill's path in `skillsSystemPrompt` |
+| `server/memory-upkeep.ts` | `topicsWithNotes` around `memoryTopicIndex` in the capture call's prompt |
 
 `server/index.ts` and `server/store.ts` are at their size limit in
 `scripts/testing/file-size-ratchet.test.ts`, so each line above joins an
@@ -335,6 +353,8 @@ Inbox closes.
 | `src/components/ActivityPanel.tsx` | the Changes, Tools and All tabs and `ChangeLine` for a row with `change` |
 | `src/lib/automations.ts` | `statusLine` says "checked …, nothing new" for a quiet latest run |
 | `src/components/ChatMoreMenu.tsx` | no `new-thread`, `threads` and `start-fresh` items |
+| `src/components/settings/pages/AppPages.tsx` | `RestAfterRow` in Simple's General rows, `RestAfterGroup` above Privacy in Advanced's General page |
+| `src/components/CacheKeepWarmSettings.tsx` | no rows while `useRestAfter()` is on |
 | `src/components/SidebarBotMenu.tsx` | no thread items in Simple's bot menu |
 | `src/components/Sidebar.tsx` | no "New conversation with" in the + menu; no activity rows under a bot row, because a row switched the chat to a hidden thread (`Sidebar.one-chat.test.ts`); the bot preview skips `movedToActivity` lines |
 | `src/App.tsx` | ⌘⇧N starts no thread; `WorkModal` in place of `ForkPanel`, which neither collapses the sidebar nor closes on a narrow window |

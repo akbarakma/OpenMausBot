@@ -16,10 +16,11 @@ import { sinceFreshStart } from "../fresh-start.ts";
 import { backgroundTextSlots, type JobSlots } from "../job-slots.ts";
 import { wakeHoldOf } from "../routine-due.ts";
 import type { Routine, RoutineRun } from "../routines.ts";
+import { createRestWarmSummary } from "../personal-rest.ts";
 import { serverLine } from "../server-lines.ts";
 import type { Message, Store } from "../store.ts";
 import type { WaitRecord } from "../waits.ts";
-import { createWarmSummary, WARM_SUMMARY_MIN_TOKENS, WARM_SUMMARY_RETRY_MS, type WarmSummaryOutcome, type WarmSummaryPlan, type WarmSummaryTarget } from "../warm-summary.ts";
+import { WARM_SUMMARY_MIN_TOKENS, WARM_SUMMARY_RETRY_MS, type WarmSummaryOutcome, type WarmSummaryPlan, type WarmSummaryTarget } from "../warm-summary.ts";
 
 /** Claude Code 2.1.321 summarizes about this far below its compaction window: near 167k with `--autocompact 200000`
  * (162k was measured on a Team trial), and before 74k with 100000. */
@@ -126,7 +127,7 @@ export function createWarmSummaryHost(deps: WarmSummaryHostDeps) {
     return { ok: true };
   };
 
-  const warm = createWarmSummary({
+  const warm = createRestWarmSummary({
     now,
     timeScale: Number(process.env.OMB_WARM_SUMMARY_TIME_SCALE) || 1,
     after: deps.after ?? ((ms, fn) => { const timer = setTimeout(fn, ms); timer.unref?.(); return { cancel: () => clearTimeout(timer) }; }),
@@ -169,7 +170,7 @@ export function createWarmSummaryHost(deps: WarmSummaryHostDeps) {
     },
     waiting: ({ threadId }) => { store.appendMessage(threadId, { role: "bot", kind: "activity", tool: { name: COMPACTION_STARTED_LINE, ok: true } }); },
     log: deps.log,
-  });
+  }, deps.keepWarmUntil);
 
   return {
     ...warm,
