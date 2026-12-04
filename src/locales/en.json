@@ -3155,7 +3155,7 @@
   "settings.keepWarm.hours": "{hours} h",
   "settings.keepWarm.error": "Could not save keep-warm. Please try again.",
   "settings.rest.title": "Summarize before the cache goes cold",
-  "settings.rest.subtitle": "Summarizes a long chat 45 minutes after its last message, while its cache is still warm. No keep-warm pings.",
+  "settings.rest.subtitle": "Summarizes long chats after 45 idle minutes.",
   "settings.rest.group": "Chats",
   "settings.rest.error": "Could not save Summarize before the cache goes cold. Please try again.",
   "bot.keepWarm.title": "Keep prompt cache warm",
