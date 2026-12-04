@@ -28,7 +28,7 @@ import {
 } from "./skill-folder.ts";
 import { LEARN_SOURCE_PREFIX } from "./skill-learn.ts";
 import { libraryDescriptionsAt, librarySkillFilePath, librarySkillsForBot, librarySkillsToOffer, type LibrarySkillListing } from "./skill-library.ts";
-import { readManagedLinks, writeManagedLinks } from "./skill-link-registry.ts";
+import { readManagedLinks, writeManagedLinks } from "./skill-link-registry.ts"; import { stableSkillFile } from "./personal-skill-path.ts";
 import {
   directoryEntryState, entryExistsWithoutFollowing, formatKb, isSkillReferencePath, learnedSkillDirectoryMatches, publishReviewedRevision,
   readReferenceFiles, referenceLimitError, referencePathError, REFERENCES_ADVICE, skillReferencesSha256, STAGED_SKILL_FILE_MAX_BYTES,
@@ -1274,7 +1274,7 @@ export function skillsSystemPrompt(botId: string, assignedLibrary?: readonly str
     (omitted ? `${entries.length ? "\n" : ""}${notice(omitted, entries.length)}` : "");
   for (const skill of enabled.slice(0, INDEX_MAX_SKILLS)) {
     const entry = manifest[skill.name];
-    const file = entry ? join(skillTarget(root, skill.name, entry), "SKILL.md") : librarySkillFilePath(skill.name);
+    const file = entry ? stableSkillFile(root, skill.name, join(skillTarget(root, skill.name, entry), "SKILL.md")) : librarySkillFilePath(skill.name);
     const line = `- ${skill.name}: ${entry ? skill.description : describe(skill.name, skill.description)} Read ${JSON.stringify(file)}.`;
     if (Buffer.byteLength(block([...lines, line], enabled.length - lines.length - 1), "utf8") > INDEX_MAX_BYTES) break;
     lines.push(line);
