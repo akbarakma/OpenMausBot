@@ -12,6 +12,9 @@ export const ACTION_ICON = { size: 17, strokeWidth: 1.5 } as const;
 export const messageActionClass =
   "inline-flex size-7 items-center justify-center rounded-full text-ink-tertiary transition-colors hover:bg-ink/10 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
 
+export const messageTimeClass =
+  "mb-0.5 flex h-7 shrink-0 items-center self-end whitespace-nowrap text-[11px] tabular-nums text-ink-tertiary opacity-0 transition-opacity group-hover:opacity-100";
+
 export type MessageMenuItem = {
   key: string;
   icon: ReactNode;
@@ -39,6 +42,17 @@ function focusVisible(target: EventTarget | null): boolean {
   } catch {
     return false;
   }
+}
+
+function clipBounds(node: HTMLElement | null) {
+  const room = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+  for (let el = node?.parentElement; el; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+    const box = el.getBoundingClientRect();
+    return { left: Math.max(box.left, room.left), top: Math.max(box.top, room.top), right: Math.min(box.right, room.right), bottom: Math.min(box.bottom, room.bottom) };
+  }
+  return room;
 }
 
 export function MessageActions({
@@ -181,19 +195,20 @@ export function MessageActions({
   useLayoutEffect(() => {
     if (!menuOpen) return;
     const menuBox = menuRef.current?.getBoundingClientRect();
+    const room = clipBounds(rootRef.current);
     if (pointAt && menuBox) {
-      setMenuAbove(pointAt.clientY + menuBox.height > window.innerHeight - 8 && pointAt.clientY - menuBox.height > 8);
-      setMenuFlipped(pointAt.clientX + menuBox.width > window.innerWidth - 8 && pointAt.clientX - menuBox.width >= 8);
+      setMenuAbove(pointAt.clientY + menuBox.height > room.bottom - 8 && pointAt.clientY - menuBox.height > room.top + 8);
+      setMenuFlipped(pointAt.clientX + menuBox.width > room.right - 8 && pointAt.clientX - menuBox.width >= room.left + 8);
       menuRef.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
       return;
     }
     const more = moreRef.current?.getBoundingClientRect();
-    if (menuBox && more) setMenuAbove(more.bottom + 4 + menuBox.height > window.innerHeight - 8 && more.top - 4 - menuBox.height > 8);
+    if (menuBox && more) setMenuAbove(more.bottom + 4 + menuBox.height > room.bottom - 8 && more.top - 4 - menuBox.height > room.top + 8);
     const rowBox = rootRef.current?.getBoundingClientRect();
     if (menuBox && rowBox) {
       const rtl = getComputedStyle(rootRef.current!).direction === "rtl";
-      const fitsRight = rowBox.left + menuBox.width <= window.innerWidth - 8;
-      const fitsLeft = rowBox.right - menuBox.width >= 8;
+      const fitsRight = rowBox.left + menuBox.width <= room.right - 8;
+      const fitsLeft = rowBox.right - menuBox.width >= room.left + 8;
       const fitsStart = rtl ? fitsLeft : fitsRight;
       const fitsEnd = rtl ? fitsRight : fitsLeft;
       setMenuFlipped(mirrored ? !fitsEnd && fitsStart : !fitsStart && fitsEnd);

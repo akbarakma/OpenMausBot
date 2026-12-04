@@ -120,7 +120,7 @@ async function switchTo(id: string) {
   return { first, mounted: mounted.length, again, chat, commits: commitsSince(commits), byName: countBy(mounted, (entry) => entry.component) };
 }
 
-const HOVER_ONLY = ["ReplyAction", "CopyButton", "ReactAction", "SpeakButton", "SmilePlus", "Reply", "Copy", "ReactionChips", "AttachmentGallery"];
+const HOVER_ONLY = ["ReplyAction", "CopyButton", "SpeakButton", "Reply", "Copy", "ReactionChips", "AttachmentGallery"];
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-mid="${id}"] [${MESSAGE_ROW}]`)!;
 const tray = (id: string) => row(id).querySelector<HTMLElement>('[data-testid="message-actions"]')!;
 const more = (id: string) => tray(id).querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
@@ -176,7 +176,7 @@ describe("switching between two long chats", () => {
     flushSync(() => row("a-answer-23").dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" })));
     expect(tray("a-answer-23").dataset.shown).toBe("true");
     expect([...tray("a-answer-23").querySelectorAll("button")].map((button) => button.getAttribute("aria-label")))
-      .toEqual(["Reply to message", "Add reaction", "Copy message", "Message actions"]);
+      .toEqual(["Reply to message", "Copy message", "Message actions"]);
     expect(tray("a-answer-22").querySelectorAll("button")).toHaveLength(1);
   });
 
@@ -189,7 +189,7 @@ describe("switching between two long chats", () => {
     composer.focus();
     flushSync(() => more("a-answer-20").focus());
     expect(document.activeElement).toBe(more("a-answer-20"));
-    expect(tray("a-answer-20").querySelectorAll("button")).toHaveLength(4);
+    expect(tray("a-answer-20").querySelectorAll("button")).toHaveLength(3);
   });
 
   it("opens the menu on a right-click before any hover", async () => {

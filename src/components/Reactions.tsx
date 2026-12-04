@@ -1,8 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { SmilePlus } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { REACTIONS, type Reaction } from "../../shared/reactions";
-import { ACTION_ICON, messageActionClass } from "@/components/MessageActions";
-import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { useCanWriteIn, useReactor } from "@/lib/cloud-guest";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -61,103 +58,6 @@ function useReaction(threadId: string, message: Message) {
       .finally(() => { if (newest()) newestTap.delete(key); });
   };
   return { me, mine, react };
-}
-
-export function ReactAction({ threadId, message }: { threadId: string; message: Message }) {
-  const { mine, react } = useReaction(threadId, message);
-  const [open, setOpen] = useState(false);
-  const [end, setEnd] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const close = (refocus: boolean) => {
-    setOpen(false);
-    if (refocus) buttonRef.current?.focus();
-  };
-  usePopoverDismiss(open, rootRef, () => close(rootRef.current?.contains(document.activeElement) ?? false));
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    const box = rowRef.current?.getBoundingClientRect();
-    const button = buttonRef.current?.getBoundingClientRect();
-    if (box && button) setEnd(button.left + box.width > window.innerWidth - 8 && button.right - box.width >= 8);
-    const choices = [...(rowRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-    (choices.find((choice) => choice.getAttribute("aria-pressed") === "true") ?? choices[0])?.focus();
-  }, [open]);
-
-  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      close(true);
-      return;
-    }
-    const choices = [...(rowRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-    const index = choices.indexOf(document.activeElement as HTMLButtonElement);
-    const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
-    const forward = rtl ? "ArrowLeft" : "ArrowRight";
-    const back = rtl ? "ArrowRight" : "ArrowLeft";
-    const next = event.key === forward ? index + 1 : event.key === back ? index - 1
-      : event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : null;
-    if (next === null || !choices.length) return;
-    event.preventDefault();
-    choices[(next + choices.length) % choices.length]?.focus();
-  };
-
-  return (
-    <div
-      ref={rootRef}
-      className="relative"
-      onBlur={(event) => { if (!(event.relatedTarget instanceof Node && rootRef.current?.contains(event.relatedTarget))) setOpen(false); }}
-    >
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-label={t("chat.react")}
-        title={t("chat.react")}
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        className={cn(messageActionClass, open && "bg-ink/10 text-ink")}
-      >
-        <SmilePlus {...ACTION_ICON} aria-hidden="true" />
-      </button>
-      {open && (
-        <div
-          ref={rowRef}
-          id={id}
-          role="toolbar" data-look="popover"
-          aria-label={t("chat.reactions")}
-          onKeyDown={onKey}
-          className={cn(
-            "popover-surface absolute bottom-full z-40 mb-1 flex animate-pop-in items-center gap-0.5 rounded-full border border-hairline/50 bg-menu p-1 shadow-2xl shadow-black/40",
-            end ? "end-0" : "start-0",
-          )}
-        >
-          {REACTIONS.map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              aria-pressed={mine === emoji}
-              aria-label={labelOf(emoji)}
-              title={labelOf(emoji)}
-              onClick={() => {
-                react(emoji);
-                close(true);
-              }}
-              className={cn(
-                "flex size-8 items-center justify-center rounded-full text-[18px] leading-none transition-transform hover:scale-110 hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none motion-reduce:hover:scale-100",
-                mine === emoji && "bg-accent/15",
-              )}
-            >
-              <span aria-hidden="true">{emoji}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export const useCanReact = (threadId: string) => useCanWriteIn(threadId) !== false;

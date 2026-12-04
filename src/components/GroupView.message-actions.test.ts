@@ -83,10 +83,10 @@ describe("room message actions", () => {
     expect(html).not.toContain("Pin message");
   });
 
-  it("offers reactions only to a viewer who may write in the room: one who may not sees who reacted, as labels", () => {
+  it("lets a viewer who may write toggle a reaction chip: one who may not sees who reacted, as labels", () => {
     const asked: Message = { ...text("a", "bot", "Shall I post it?"), reactions: [{ emoji: "👍", by: "p_ada", name: "Ada" }] };
     const open = markup([asked]);
-    expect(open).toContain('aria-label="Add reaction"');
+    expect(open).not.toContain("Add reaction");
     expect(open).toMatch(/<button[^>]*aria-label="Thumbs up: yes, go ahead: Ada"/);
     fixture.canWrite = false;
     const closed = markup([asked]);
