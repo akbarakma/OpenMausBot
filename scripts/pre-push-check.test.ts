@@ -21,9 +21,8 @@ describe("what a push's changed files call for", () => {
     expect(names(["README.md", "docs/ci.md"])).toEqual([]);
   });
 
-  it("checks the catalogs only when one changed", () => {
-    expect(names(["src/locales/de.json"])).toContain("locale catalogs");
-    expect(names(["server/a.ts"])).not.toContain("locale catalogs");
+  it("leaves the translation catalogs unchecked: this fork ships English only", () => {
+    expect(names(["src/locales/de.json", "src/locales/en.json"])).not.toContain("locale catalogs");
   });
 
   it("runs a guard only when a source it reads changed", () => {
