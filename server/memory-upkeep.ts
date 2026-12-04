@@ -11,6 +11,7 @@ import { mergeTopicText } from "./memory-topics.ts";
 import { isForgotten } from "./profile-learned.ts";
 import { applyMoves, MAX_MOVES, organizeCandidates, organizePrompt, parseMoves } from "./memory-organize.ts";
 import { recordMemoryChange } from "./memory-journal.ts";
+import { topicsWithNotes } from "./personal-capture-topics.ts";
 import { applyTidy, contradictionCandidates, contradictionPrompt, parseContradictions, planChanges, planTidy, type Contradiction } from "./memory-tidy.ts";
 import { appendMemoryArchive, ARCHIVE_TOPIC, ensureWorkspace, listMemoryTopics, memoryDate, memoryEntry, memoryTopicIndex, readMemoryText, updateMemory, workspaceDir, writeMemoryFile, writeMemoryTopic } from "./workspace.ts";
 
@@ -442,7 +443,7 @@ export function createMemoryUpkeep(deps: UpkeepDeps): MemoryUpkeep {
       conversations: conversations.map((conversation) => conversation.turns),
       notebook: readRaw(id, "MEMORY.md") ?? "",
       today,
-      topics: memoryTopicIndex(id),
+      topics: topicsWithNotes(id, memoryTopicIndex(id)),
     }));
     if (started !== generation) return { ...off, note: "upkeep stopped" };
     if (answer === null) {
