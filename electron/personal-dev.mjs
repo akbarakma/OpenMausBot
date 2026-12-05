@@ -110,8 +110,11 @@ app.whenReady().then(async () => {
     const own = details.webContentsId === contentsId && url.host === new URL(uiOrigin).host && ["http:", "ws:"].includes(url.protocol);
     callback({ requestHeaders: own ? { ...details.requestHeaders, [PERSONAL_DEV_HEADER]: capability } : details.requestHeaders });
   });
-  browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  browserSession.setPermissionCheckHandler(() => false);
+  const pageMic = (contents, permission, origin, audioOnly) => contents?.id === contentsId && permission === "media" && audioOnly
+    && URL.canParse(origin ?? "") && new URL(origin).origin === uiOrigin;
+  browserSession.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(pageMic(contents, permission, details.securityOrigin ?? details.requestingUrl, details.mediaTypes?.length > 0 && details.mediaTypes.every(type => type === "audio"))));
+  browserSession.setPermissionCheckHandler((contents, permission, origin, details) => pageMic(contents, permission, origin, details.mediaType === "audio"));
   window.webContents.on("will-navigate", (event, url) => { if (new URL(url).origin !== uiOrigin) event.preventDefault(); });
   window.webContents.setWindowOpenHandler(({ url }) => { void external(url).catch(() => {}); return { action: "deny" }; });
   window.on("page-title-updated", event => event.preventDefault());
