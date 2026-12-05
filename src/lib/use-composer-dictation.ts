@@ -3,6 +3,7 @@ import { useDesktopCapabilities } from "@/components/DesktopCapabilities";
 import { withOpenSettings } from "@/components/OpenSystemSettings";
 import { useStoreSelector } from "@/state/store-select";
 import { t } from "./i18n";
+import { useWisprDictation, wisprSpeech } from "./personal-dictation";
 import { listensHere, recordsClips, speechBridge } from "./speech";
 
 export function useComposerDictation({ draftId, text, onText }: {
@@ -12,9 +13,12 @@ export function useComposerDictation({ draftId, text, onText }: {
 }) {
   const { capabilities } = useDesktopCapabilities();
   const config = useStoreSelector((state) => state.config);
-  const ready = listensHere(capabilities, config);
+  const wispr = useWisprDictation(capabilities.dictation.reasonCode === "remote-server");
+  const ready = wispr || listensHere(capabilities, config);
   const configNow = useRef(config);
   configNow.current = config;
+  const wisprNow = useRef(wispr);
+  wisprNow.current = wispr;
   const [recording, setRecording] = useState(false);
   const [speechError, setSpeechError] = useState<ReactNode>(null);
   const draft = useRef({ id: draftId, text });
@@ -30,7 +34,7 @@ export function useComposerDictation({ draftId, text, onText }: {
   useEffect(() => {
     if (!recording) return;
     // Chosen once per recording, so a voice change mid-recording cannot stop or insert through another bridge.
-    const bridge = speechBridge(configNow.current);
+    const bridge = wisprNow.current ? wisprSpeech : speechBridge(configNow.current);
     if (!bridge || session.current.draftId !== draftId) {
       setRecording(false);
       return;
@@ -46,7 +50,7 @@ export function useComposerDictation({ draftId, text, onText }: {
       setRecording(false);
     };
     cancel.current = cancelSession;
-    finish.current = recordsClips(bridge) ? () => void bridge.speechFinish?.() : null;
+    finish.current = recordsClips(bridge) || bridge === wisprSpeech ? () => void bridge.speechFinish?.() : null;
     const offTranscript = bridge.onSpeechTranscript((line) => {
       if (!active || draft.current.id !== draftId) return;
       if (draft.current.text !== lastText) {
@@ -88,7 +92,7 @@ export function useComposerDictation({ draftId, text, onText }: {
   }, [recording, draftId, onText]);
 
   const toggle = () => {
-    if (!ready || !speechBridge(config)) {
+    if (!ready || !(wispr || speechBridge(config))) {
       setSpeechError(t("composer.dictation.unavailable"));
     } else if (recording) {
       if (finish.current) finish.current();

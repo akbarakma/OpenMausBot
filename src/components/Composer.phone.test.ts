@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The phone composer: a round + beside one pill, in Simple and Advanced mode. The buttons Advanced shows in a row
-// (attach, approval level, where the bot works, Finish together) are entries of that +, and the call button is inverse.
+// (attach, approval level, where the bot works, Finish together) are entries of that +, calls included.
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -91,11 +91,10 @@ afterEach(() => {
 });
 
 describe("the phone composer", () => {
-  it("shows only the + and the pill in Simple mode, with an inverse voice button", () => {
+  it("shows only the + and the pill in Simple mode, with no call button in the pill", () => {
     render({ bot });
     expect(plus()).not.toBeNull();
-    expect(fixture.call).toMatchObject({ placement: "composer", inverse: true });
-    expect(fixture.call?.fill).toBeUndefined();
+    expect(fixture.call).toBeNull();
   });
 
   it("moves Advanced mode's row of buttons into the +", () => {
@@ -104,7 +103,7 @@ describe("the phone composer", () => {
     expect(container.querySelector('button[aria-label="Attach a file"]')).toBeNull();
     expect(container.querySelector('[aria-label^="Ask for approval for"]')).toBeNull();
     expect(container.querySelector('[data-testid="place-chip"]')).toBeNull();
-    expect(fixture.call).toMatchObject({ inverse: true });
+    expect(fixture.call).toBeNull();
     openPlus();
     const keys = [...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.getAttribute("data-menu-key"));
     expect(keys).toEqual(expect.arrayContaining(["attach", "teach", "place", "approval", "call:turns", "call:live"]));
@@ -117,6 +116,6 @@ describe("the phone composer", () => {
     render({ bot });
     expect(container.querySelector('button[aria-label="Attach a file"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="place-chip"]')).not.toBeNull();
-    expect(fixture.call?.inverse).toBe(false);
+    expect(fixture.call).toBeNull();
   });
 });

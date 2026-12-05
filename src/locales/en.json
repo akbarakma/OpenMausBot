@@ -3048,6 +3048,7 @@
   "composer.dictation.disabled": "Turn on Dictation in System Settings → Keyboard, then try again.",
   "composer.dictation.failed": "Dictation couldn't start. Try again.",
   "composer.dictation.unavailable": "Dictation isn't available in this build.",
+  "composer.dictation.serverFailed": "Couldn't reach the server. Try again.",
   "composer.dictation.start": "Start dictation",
   "composer.dictation.stop": "Stop dictation",
   "composer.dictation.stopHint": "Stop dictation (Esc)",
