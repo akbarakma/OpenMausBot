@@ -80,8 +80,10 @@ below.
   a bot's one chat.
 - **Summarize before the cache goes cold.** A switch in General settings, saved as `restAfter3h` in
   `personal.json` (`server/personal-rest.ts`). On, keep-warm sends no pings, whatever its own switch and window say.
-  A chat upstream would summarize while idle (over 100k tokens) is summarized 45 minutes after its last turn, while
-  the hour-long prompt cache of that turn still holds it. Pending summaries are saved in
+  A chat upstream would summarize while idle (over 100k tokens) is summarized a chosen number of minutes after its
+  last turn, while the hour-long prompt cache of that turn still holds it. The "Summarize after" dropdown under the
+  switch offers 5 to 50 minutes, saved as `restSummaryMinutes`, with 45 when unset. A new value also moves every
+  waiting summary to its turn plus the new minutes, or 30 s from now when that time has passed. Pending summaries are saved in
   `personal-rest-pending.json`, so a restart keeps them. A summary still waiting 55 minutes after the turn, for a busy
   bot or a restart, is dropped, because the cache may be gone. A new turn cancels it. A chat near the engine's own
   compaction point (`soon` or `ahead`) is still summarized at once. Off, upstream's 3-minute idle summary runs

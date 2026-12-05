@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ONE_CHAT_ENV } from "./one-chat.ts";
-import { createRestWarmSummary, REST_GIVE_UP_MS, REST_SUMMARY_MS, restOn, saveRest } from "./personal-rest.ts";
+import { createRestWarmSummary, REST_GIVE_UP_MS, REST_RESTORE_MIN_MS, restMinutes, restOn, restRoutes, saveRest } from "./personal-rest.ts";
+import { PASS } from "./routes/table.ts";
 import { WARM_SUMMARY_IDLE_MS, WARM_SUMMARY_SOON_MS, type WarmSummaryPlan, type WarmSummaryTarget } from "./warm-summary.ts";
 
+const REST_SUMMARY_MS = 45 * 60_000;
 const target: WarmSummaryTarget = { threadId: "t1", botId: "b1", instanceId: "claude" };
 const saved = process.env[ONE_CHAT_ENV];
 beforeEach(() => { process.env[ONE_CHAT_ENV] = "1"; });
@@ -38,7 +40,7 @@ function clock() {
   };
 }
 
-function setup(options: { on?: boolean; plan?: WarmSummaryPlan | null; busyUntil?: number; time?: ReturnType<typeof clock>; dataDir?: string } = {}) {
+function setup(options: { minutes?: () => number; on?: boolean; plan?: WarmSummaryPlan | null; busyUntil?: number; time?: ReturnType<typeof clock>; dataDir?: string } = {}) {
   const time = options.time ?? clock();
   const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), "omb-rest-"));
   const runs: number[] = [];
@@ -49,7 +51,7 @@ function setup(options: { on?: boolean; plan?: WarmSummaryPlan | null; busyUntil
     plan: () => options.plan === undefined ? { way: "native", soon: false } : options.plan,
     hold: () => options.busyUntil !== undefined && time.now() < options.busyUntil ? { reason: "the bot is busy", retry: true } : null,
     run: async () => { runs.push(time.now()); return { ok: true }; },
-  }, { on: () => on, dataDir });
+  }, { on: () => on, dataDir, ...(options.minutes ? { minutes: options.minutes } : {}) });
   return { time, warm, runs, dataDir, setOn: (value: boolean) => { on = value; } };
 }
 
@@ -144,15 +146,76 @@ describe("Summarize before the cache goes cold", () => {
     await time.advance(REST_GIVE_UP_MS);
     expect(runs).toEqual([]);
   });
+
+  it("summarizes after the chosen minutes", async () => {
+    const { time, warm, runs } = setup({ minutes: () => 15 });
+    const start = time.now();
+    warm.turnCompleted(target, { ok: true, contextTokens: 150_000 });
+    await time.advance(REST_GIVE_UP_MS);
+    expect(runs).toEqual([start + 15 * 60_000 + WARM_SUMMARY_SOON_MS]);
+  });
+
+  it("moves a waiting summary to its last turn plus the new minutes", async () => {
+    let minutes = 45;
+    const { time, warm, runs } = setup({ minutes: () => minutes });
+    const start = time.now();
+    warm.turnCompleted(target, { ok: true, contextTokens: 150_000 });
+    await time.advance(10 * 60_000);
+    minutes = 20;
+    warm.retime();
+    await time.advance(REST_GIVE_UP_MS);
+    expect(runs).toEqual([start + 20 * 60_000 + WARM_SUMMARY_SOON_MS]);
+  });
+
+  it("runs a waiting summary soon when the new minutes have already passed", async () => {
+    let minutes = 45;
+    const { time, warm, runs } = setup({ minutes: () => minutes });
+    warm.turnCompleted(target, { ok: true, contextTokens: 150_000 });
+    await time.advance(30 * 60_000);
+    const changedAt = time.now();
+    minutes = 10;
+    warm.retime();
+    await time.advance(REST_GIVE_UP_MS);
+    expect(runs).toEqual([changedAt + REST_RESTORE_MIN_MS + WARM_SUMMARY_SOON_MS]);
+  });
 });
 
 describe("the Summarize before the cache goes cold switch", () => {
   it("is saved in personal.json beside the fork's other settings, and needs one chat", () => {
     const dir = mkdtempSync(join(tmpdir(), "omb-rest-"));
     expect(restOn(dir)).toBe(false);
-    saveRest(true, dir);
+    saveRest({ on: true }, dir);
     expect(restOn(dir)).toBe(true);
     delete process.env[ONE_CHAT_ENV];
     expect(restOn(dir)).toBe(false);
+  });
+
+  it("keeps the chosen minutes, and falls back to 45 for a value outside the list", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omb-rest-"));
+    expect(restMinutes(dir)).toBe(45);
+    saveRest({ minutes: 15 }, dir);
+    expect(restMinutes(dir)).toBe(15);
+    saveRest({ minutes: 7 }, dir);
+    expect(restMinutes(dir)).toBe(45);
+  });
+
+  it("saves the minutes through the route, refuses others, and tells the summaries", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omb-rest-"));
+    let changed = 0;
+    const route = restRoutes({ owner: () => true, changed: () => { changed += 1; }, dataDir: dir });
+    const call = async (method: string, body?: unknown) => {
+      let answered: { status: number; body: unknown } | undefined;
+      const out = await route({ req: {} as never, res: {} as never, url: new URL("http://x/api/personal/rest"), path: "/api/personal/rest", method, auth: { kind: "local" } as never,
+        json: ((_res: unknown, status: number, value: unknown) => { answered = { status, body: value }; }) as never, readBody: (async () => body) as never });
+      expect(out).not.toBe(PASS);
+      return answered;
+    };
+    expect(await call("GET")).toEqual({ status: 200, body: { on: false, minutes: 45 } });
+    expect(await call("PUT", { minutes: 20 })).toEqual({ status: 200, body: { on: false, minutes: 20 } });
+    expect(await call("PUT", { on: true })).toEqual({ status: 200, body: { on: true, minutes: 20 } });
+    expect((await call("PUT", { minutes: 60 }))?.status).toBe(400);
+    expect((await call("PUT", {}))?.status).toBe(400);
+    expect(changed).toBe(2);
+    expect(restMinutes(dir)).toBe(20);
   });
 });

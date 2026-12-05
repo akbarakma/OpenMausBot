@@ -11,15 +11,22 @@ import { PASS, type RouteHandler } from "./routes/table.ts";
 import { createWarmSummary, type WarmSummaryDeps } from "./warm-summary.ts";
 
 // "Summarize before the cache goes cold": keep-warm sends no pings, and a long chat nobody came back to is summarized
-// 45 minutes after its last turn, while the hour-long prompt cache of that turn still holds it.
+// a chosen number of minutes after its last turn (45 by default), while the hour-long prompt cache of that turn still holds it.
 
-export const REST_SUMMARY_MS = 45 * 60_000;
+/** Every choice stays under REST_GIVE_UP_MS, so a summary that waits a few minutes for a busy bot still finds the cache. */
+export const REST_MINUTES = [5, 10, 15, 20, 30, 45, 50] as const;
+export const REST_DEFAULT_MINUTES = 45;
 /** Past this, the cache may be gone and the summary would write the whole chat again. */
 export const REST_GIVE_UP_MS = 55 * 60_000;
-/** A restored summary waits this long after a restart, so the engines are registered before it runs. */
+/** A restored or re-timed summary waits at least this long, so the engines are registered before it runs. */
 export const REST_RESTORE_MIN_MS = 30_000;
 const PENDING_FILE = "personal-rest-pending.json";
 const REST_KEY = "restAfter3h";
+const MINUTES_KEY = "restSummaryMinutes";
+
+export function isRestMinutes(value: unknown): value is typeof REST_MINUTES[number] {
+  return REST_MINUTES.some((minutes) => minutes === value);
+}
 
 function readPersonal(dataDir: string): Record<string, unknown> {
   try {
@@ -34,8 +41,14 @@ export function restOn(dataDir: string = DATA_DIR): boolean {
   return oneChatOn() && readPersonal(dataDir)[REST_KEY] === true;
 }
 
-export function saveRest(on: boolean, dataDir: string = DATA_DIR): void {
-  writeFileAtomic(join(dataDir, PERSONAL_SETTINGS_FILE), `${JSON.stringify({ ...readPersonal(dataDir), [REST_KEY]: on }, null, 2)}\n`, { mode: 0o600 });
+export function restMinutes(dataDir: string = DATA_DIR): number {
+  const minutes = readPersonal(dataDir)[MINUTES_KEY];
+  return isRestMinutes(minutes) ? minutes : REST_DEFAULT_MINUTES;
+}
+
+export function saveRest(change: { on?: boolean; minutes?: number }, dataDir: string = DATA_DIR): void {
+  const next = { ...readPersonal(dataDir), ...(change.on === undefined ? {} : { [REST_KEY]: change.on }), ...(change.minutes === undefined ? {} : { [MINUTES_KEY]: change.minutes }) };
+  writeFileAtomic(join(dataDir, PERSONAL_SETTINGS_FILE), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
 }
 
 /** Keep-warm's window for a bot: none while the switch is on, since the summary replaces the pings. */
@@ -43,23 +56,27 @@ export function restWindowMs(upstream: number | null): number | null {
   return restOn() ? null : upstream;
 }
 
-/** `GET` and `PUT /api/personal/rest` with `{ "on": boolean }`; the owner only. */
-export function restRoutes(deps: { owner(auth: RequestAuth): boolean; changed(): void }): RouteHandler {
+const restBodySchema = z.object({ on: z.boolean().optional(), minutes: z.number().refine(isRestMinutes).optional() })
+  .refine((body) => body.on !== undefined || body.minutes !== undefined);
+
+/** `GET` and `PUT /api/personal/rest` with `{ "on"?: boolean, "minutes"?: one of REST_MINUTES }`; the owner only. */
+export function restRoutes(deps: { owner(auth: RequestAuth): boolean; changed(): void; dataDir?: string }): RouteHandler {
+  const dataDir = deps.dataDir ?? DATA_DIR;
+  const state = () => ({ on: restOn(dataDir), minutes: restMinutes(dataDir) });
   return async ({ req, res, path, method, auth, json, readBody }) => {
     if (path !== "/api/personal/rest" || !oneChatOn()) return PASS;
-    if (method === "GET") return json(res, 200, { on: restOn() });
+    if (method === "GET") return json(res, 200, state());
     if (method !== "PUT") return json(res, 405, { error: "method not allowed" });
     if (!deps.owner(auth)) return json(res, 403, { error: "Only this place's owner can change Summarize before the cache goes cold." });
-    const body: unknown = await readBody(req);
-    const on = body && typeof body === "object" ? (body as { on?: unknown }).on : undefined;
-    if (typeof on !== "boolean") return json(res, 400, { error: "on must be true or false" });
+    const body = restBodySchema.safeParse(await readBody(req));
+    if (!body.success) return json(res, 400, { error: `Send on (true or false) or minutes (${REST_MINUTES.join(", ")}).` });
     try {
-      saveRest(on);
+      saveRest(body.data, dataDir);
     } catch (error) {
       return json(res, 500, { error: `The setting could not be saved: ${error instanceof Error ? error.message : String(error)}` });
     }
     deps.changed();
-    return json(res, 200, { on: restOn() });
+    return json(res, 200, state());
   };
 }
 
@@ -81,11 +98,12 @@ function loadPending(path: string): Saved[] {
 
 /**
  * Upstream's warm summary, with its idle summary moved while the switch is on: a conversation near the engine's own
- * compaction point is still summarized at once (`soon` or `ahead`), and any other long one 45 minutes after its last
- * turn. Pending summaries are saved to the data folder, so a restart keeps them. Off, it is upstream's unchanged.
+ * compaction point is still summarized at once (`soon` or `ahead`), and any other long one the chosen minutes after its
+ * last turn. Pending summaries are saved to the data folder, so a restart keeps them. Off, it is upstream's unchanged.
  */
-export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () => boolean; dataDir?: string } = {}) {
+export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () => boolean; minutes?: () => number; dataDir?: string } = {}) {
   const on = options.on ?? restOn;
+  const delayMs = () => (options.minutes ?? restMinutes)() * 60_000;
   const path = join(options.dataDir ?? DATA_DIR, PENDING_FILE);
   const pending = new Map<string, { saved: Saved; timer: { cancel(): void } }>();
   const forcedTurnEnd = new Map<string, number>();
@@ -130,7 +148,7 @@ export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () 
       if (forcing === target.threadId) return upstream?.way === "native" ? { ...upstream, ahead: true } : null;
       cancel(target.threadId);
       if (!on() || !upstream || upstream.way !== "native" || upstream.soon || upstream.ahead) return upstream;
-      arm({ target, contextTokens, turnEndedAt: deps.now() }, REST_SUMMARY_MS);
+      arm({ target, contextTokens, turnEndedAt: deps.now() }, delayMs());
       return null;
     },
     hold: (target) => {
@@ -139,15 +157,26 @@ export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () 
       return deps.hold(target);
     },
   });
-  const restored = loadPending(path);
-  for (const saved of restored) {
+  const rearm = (saved: Saved, why: string) => {
     const age = deps.now() - saved.turnEndedAt;
-    if (age < REST_GIVE_UP_MS) arm(saved, Math.max(REST_RESTORE_MIN_MS, REST_SUMMARY_MS - age));
-    else deps.log?.(`rest summary ${saved.target.threadId}: skipped: the prompt cache went cold during a restart`);
-  }
+    if (age < REST_GIVE_UP_MS) arm(saved, Math.max(REST_RESTORE_MIN_MS, delayMs() - age));
+    else deps.log?.(`rest summary ${saved.target.threadId}: skipped: the prompt cache went cold ${why}`);
+  };
+  const restored = loadPending(path);
+  for (const saved of restored) rearm(saved, "during a restart");
   if (restored.length > 0) persist();
   return {
     ...warm,
+    /** The minutes changed: each waiting summary moves to its last turn plus the new minutes. */
+    retime(): void {
+      const waiting = [...pending.values()];
+      for (const p of waiting) {
+        p.timer.cancel();
+        pending.delete(p.saved.target.threadId);
+      }
+      for (const p of waiting) rearm(p.saved, "before the new time");
+      persist();
+    },
     turnStarted(threadId: string): void { cancel(threadId); warm.turnStarted(threadId); },
     forget(threadId: string): void { cancel(threadId); warm.forget(threadId); },
     forgetBot(botId: string): void {
