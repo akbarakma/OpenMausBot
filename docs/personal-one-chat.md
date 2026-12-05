@@ -184,10 +184,41 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/index.ts` | `restRoutes` after `inboxMuteRoutes`, with the same owner test |
 | `server/skills.ts` | `stableSkillFile` around a manifest skill's path in `skillsSystemPrompt` |
 | `server/memory-upkeep.ts` | `topicsWithNotes` around `memoryTopicIndex` in the capture call's prompt |
+| `server/index.ts` | `dictationRoutes({ upgrades })` from `server/personal-dictation.ts`, after `restRoutes` |
 
 `server/index.ts` and `server/store.ts` are at their size limit in
 `scripts/testing/file-size-ratchet.test.ts`, so each line above joins an
 existing line.
+
+## Dictation through Wispr Free
+
+The composer mic in the desktop and iPhone apps streams to `/api/personal/dictation`, a WebSocket that
+`server/personal-dictation.ts` relays to a Wispr Free server's live route (`/v1/dictations`), the protocol Orebyte
+uses. The client sends 16 kHz mono 16-bit PCM as binary messages, then `{"type":"stop"}`, and gets one
+`{"type":"transcript","text"}` or `{"type":"error","code","message"}` before the socket closes. The token stays on
+the server. A plain `GET` answers `{"available"}`, so the desktop shows the mic only when the server can transcribe.
+
+- `OMB_WISPR_TOKEN` turns it on, and `OMB_WISPR_URL` replaces `http://127.0.0.1:3011`. On bb-1 both are in the
+  drop-in `~/.config/systemd/user/openmausbot.service.d/wispr.conf`, readable by its owner only.
+- Each recording sends Orebyte's defaults: light cleanup, formal style, automatic language.
+- `dictation-dictionary.json` in the data folder is the word list: `[{ "word": "Tailscale" }, { "word": "cloud",
+  "replacement": "claude" }]`. Every word goes to Wispr Free as a keyterm, 200 at most, and each `replacement`
+  swaps the whole heard word in the answer, case-insensitively. Each recording reads the file again, so an edit
+  needs no restart. A malformed file or entry is skipped.
+- A refusal (bad token, every account at its limit) goes straight to the client. If the live socket breaks or
+  gives no answer within 60 s of stop, everything recorded goes once through `/v1/audio/transcriptions`.
+
+The desktop's composer uses it through `wisprSpeech` in `src/lib/personal-dictation.ts`, only in a window on a
+remote server that answers `available: true`; calls keep upstream's speech bridges. Upstream files it changes:
+
+| File | Change |
+|---|---|
+| `src/lib/use-composer-dictation.ts` | `useWisprDictation` joins `ready`, and a recording picks `wisprSpeech` while it is on |
+| `src/components/Composer.tsx` | no call buttons; the mic shows while the bot works; Simple mode always shows the mic and one round button: Stop while the bot works and the field is empty, else Send, dimmed while there is nothing to send |
+
+The iPhone app streams the same way (`ios-personal/App/SpeechDictation.swift`, a port of Orebyte's capture and
+stream), with the same two-button composer, and colours your bubble and the round button with the bot's
+`userBubbleTone` shade (`MyBubble` in `ios-personal/App/SpeechBubble.swift`); a room keeps grey and the accent.
 
 ## Phone alerts through ntfy
 
