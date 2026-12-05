@@ -315,6 +315,7 @@ struct ChatView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background { chatFill.ignoresSafeArea() }
+        .environment(\.myBubble, MyBubble.of(current))
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardMoves()
             withAnimation(Self.keyboardSpring) { keyboardUp = true }
@@ -1156,7 +1157,7 @@ struct ChatView: View {
         let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey]
         let value = (raw as? NSNumber)?.uintValue ?? (raw as? UInt)
         if value == AVAudioSession.InterruptionType.began.rawValue {
-            dictation.stop()
+            dictation.finish()
         }
     }
 
@@ -1499,6 +1500,7 @@ struct ChatView: View {
     private var composerPrompt: String {
         if sendingMessage { return "Sending…" }
         if dictation.isListening { return "Listening…" }
+        if dictation.isTranscribing { return "Writing…" }
         if let asker = composerQuestion?.asker { return String(localized: "Answer \(asker)…") }
         if current.busy { return engineCanSteer ? "Sends into this turn" : "Sends after this turn" }
         return "Ask \(current.name)"
@@ -2020,21 +2022,20 @@ struct ChatView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    /// One glass capsule: +, the field, then stop, dictation and send.
+    /// One glass capsule: +, the field, the mic, then one round button. It stops a running turn while the field is
+    /// empty and sends once there is something to send, as the desktop's Simple composer does.
     private func composerBar(_ text: Binding<String>) -> some View {
-        HStack(alignment: .bottom, spacing: 6) {
+        let tone = MyBubble.of(current)
+        let sendable = canSend(text.wrappedValue)
+        return HStack(alignment: .bottom, spacing: 6) {
             plusButton
             composerField(text)
-
-            // Stop sits in the bar while the turn runs, as it does
-            // on the desktop. The Interrupt action under + was the
-            // only way before, and rooms had none at all.
-            if current.canStop {
-                stopButton
-            }
-
             dictationButton
-            sendButton(canSend: canSend(text.wrappedValue))
+            if current.canStop && !sendable {
+                stopButton(tone)
+            } else {
+                sendButton(canSend: sendable, tone: tone)
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
@@ -2087,8 +2088,7 @@ struct ChatView: View {
             // Partial transcripts rebuild from a frozen base;
             // prevent competing edits without dimming the text.
             .allowsHitTesting(
-                !dictation.isListening && !dictation.isStarting
-                    && !preparingAttachments && !sendingMessage
+                !dictation.isBusy && !preparingAttachments && !sendingMessage
             )
             .onValueChange(of: text.wrappedValue) { value in
                 withAnimation(.easeInOut(duration: 0.15)) {
@@ -2104,16 +2104,16 @@ struct ChatView: View {
             .onHardwareReturn { submit() }
     }
 
-    private var stopButton: some View {
+    private func stopButton(_ tone: MyBubble) -> some View {
         Button {
             Haptics.selection()
             Task { await session.interrupt(current) }
         } label: {
             Image(systemName: "stop.fill")
                 .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(tone.buttonInk)
                 .frame(width: Self.composerButtonSize, height: Self.composerButtonSize)
-                .background(Circle().fill(Color.secondary.opacity(0.16)))
+                .background(Circle().fill(tone.button))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Stop the current turn")
@@ -2123,31 +2123,38 @@ struct ChatView: View {
 
     private var dictationButton: some View {
         let listening = dictation.isListening
+        let transcribing = dictation.isTranscribing
         let fill: Color = listening ? Color.red.opacity(0.2) : Color.secondary.opacity(0.16)
         return Button {
             composerFocused = false
-            dictation.toggle(capturing: draft)
+            dictation.toggle(capturing: draft) { session.dictationRequest() }
         } label: {
-            Image(systemName: listening ? "mic.fill" : "mic")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(listening ? Color.red : Color.primary)
-                .frame(width: Self.composerButtonSize, height: Self.composerButtonSize)
-                .background(Circle().fill(fill))
-                .pulseCompat(isActive: listening)
+            Group {
+                if transcribing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: listening ? "mic.fill" : "mic")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(listening ? Color.red : Color.primary)
+                }
+            }
+            .frame(width: Self.composerButtonSize, height: Self.composerButtonSize)
+            .background(Circle().fill(fill))
+            .pulseCompat(isActive: listening)
         }
         .buttonStyle(.plain)
-        .disabled(preparingAttachments || sendingMessage)
-        .accessibilityLabel(listening ? "Stop dictation" : "Start dictation")
+        .disabled(preparingAttachments || sendingMessage || transcribing)
+        .accessibilityLabel(transcribing ? "Transcribing" : listening ? "Send dictation" : "Start dictation")
     }
 
-    private func sendButton(canSend: Bool) -> some View {
-        let fill: Color = canSend ? BubbleColor.mine : Color.secondary.opacity(0.18)
-        return Button { submit() } label: {
+    private func sendButton(canSend: Bool, tone: MyBubble) -> some View {
+        Button { submit() } label: {
             Image(systemName: "arrow.up")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(canSend ? Color.white : Color.secondary)
+                .foregroundStyle(tone.buttonInk)
                 .frame(width: Self.composerButtonSize, height: Self.composerButtonSize)
-                .background(Circle().fill(fill))
+                .background(Circle().fill(tone.button))
+                .opacity(canSend ? 1 : 0.35)
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
@@ -2667,6 +2674,7 @@ private struct ActivityShareSheet: UIViewControllerRepresentable {
 }
 
 struct TextBubble: View {
+    @Environment(\.myBubble) private var myBubble
     let message: Message
     /// What the text shows once its wrappers are off, worked out once per
     /// message by `MessageRow`.
@@ -2699,7 +2707,7 @@ struct TextBubble: View {
                 ForEach(message.generatedImages, id: \.path) { attachment in
                     TranscriptAttachmentView(
                         attachment: attachment, messageId: message.id, actions: actions,
-                        foreground: mine ? BubbleColor.mineText : .primary
+                        foreground: mine ? myBubble.ink : .primary
                     )
                 }
                 // Documents, audio and video a bot sent with attach_file. The
@@ -2707,14 +2715,14 @@ struct TextBubble: View {
                 ForEach(message.attachedFiles, id: \.path) { attachment in
                     TranscriptAttachmentView(
                         attachment: attachment, messageId: message.id, actions: actions,
-                        foreground: mine ? BubbleColor.mineText : .primary
+                        foreground: mine ? myBubble.ink : .primary
                     )
                 }
                 words(mine: mine)
                 if mine, message.steered == true {
                     Text("sent mid-turn")
                         .font(.system(size: 11))
-                        .foregroundStyle(BubbleColor.mineText.opacity(0.72))
+                        .foregroundStyle(myBubble.ink.opacity(0.72))
                 }
             }
             .padding(.horizontal, customCard ? 0 : 16)
@@ -2723,7 +2731,7 @@ struct TextBubble: View {
                 Group {
                     if !customCard {
                         SpeechBubble(tail: tailed ? (mine ? .trailing : .leading) : .none)
-                            .fill(mine ? BubbleColor.mine : BubbleColor.theirs)
+                            .fill(mine ? myBubble.fill : BubbleColor.theirs)
                     }
                 }
             )
@@ -2746,13 +2754,13 @@ struct TextBubble: View {
         } else if mine {
             let shared = presentation.attached
             ForEach(Array(shared.attachments.enumerated()), id: \.offset) { _, attachment in
-                TranscriptAttachmentView(attachment: attachment, messageId: message.id, actions: actions)
+                TranscriptAttachmentView(attachment: attachment, messageId: message.id, actions: actions, foreground: myBubble.ink)
             }
             if !shared.text.isEmpty {
                 Text(shared.text)
                     .font(.system(size: ChatText.size))
                     .lineSpacing(ChatText.lineSpacing)
-                    .foregroundStyle(BubbleColor.mineText)
+                    .foregroundStyle(myBubble.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }

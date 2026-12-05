@@ -679,6 +679,19 @@ public struct CompanionClient: Sendable {
         return request
     }
 
+    /// The live dictation socket, signed like every other request.
+    public func dictationRequest() throws -> URLRequest {
+        var request = try makeRequest("GET", Dictation.path)
+        guard let url = request.url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw APIError.badURL
+        }
+        components.scheme = components.scheme == "https" ? "wss" : "ws"
+        request.url = components.url
+        // The server answers only after stop, so the short request timeout would cut a long recording.
+        request.timeoutInterval = 25 * 60
+        return request
+    }
+
     /// Encodable request bodies are used for contracts where omitted and null
     /// have different meanings. JSONSerialization cannot preserve that type
     /// distinction without rebuilding the object by hand at every call site.

@@ -1,10 +1,4 @@
-// Composer dictation: how typed text and a live transcript share a field.
-//
-// The Speech session is in App/ and needs a device. The join is the part
-// with a decision in it — partials replace, they do not stack — and getting
-// that wrong is a composer that writes "hello hello hello world" as you
-// talk. Same shape as the desktop: freeze the base when the mic goes on,
-// and every subsequent transcript is `base + spoken`.
+// Composer dictation: how typed text and the server's transcript share a field, and how its one answer reads.
 import XCTest
 @testable import CompanionCore
 
@@ -43,111 +37,44 @@ final class DictationTests: XCTestCase {
         XCTAssertEqual(Dictation.draft(base: "  ", transcript: "\n"), "")
     }
 
-    // MARK: - Transcript updates across segments
+    // MARK: - The server's answer
 
-    func testEmptyTranscriptTakesTheNewPartial() {
-        XCTAssertEqual(Dictation.updateTranscript("", new: "hello"), "hello")
+    func testATranscriptAnswerCarriesItsText() {
+        XCTAssertEqual(Dictation.answer(from: #"{"type":"transcript","text":"ask claude"}"#), .transcript("ask claude"))
     }
 
-    func testEmptyPartialLeavesTheTranscript() {
-        XCTAssertEqual(Dictation.updateTranscript("hello", new: ""), "hello")
-        XCTAssertEqual(Dictation.updateTranscript("hello", new: "   "), "hello")
-    }
-
-    /// Same segment: each longer partial replaces the last in place.
-    func testALongerPartialReplacesTheCurrentOne() {
+    func testAnErrorAnswerIsARefusal() {
         XCTAssertEqual(
-            Dictation.updateTranscript("first sent", new: "first sentence"),
-            "first sentence"
-        )
-        XCTAssertEqual(
-            Dictation.updateTranscript("first sentence", new: "first sentence."),
-            "first sentence."
+            Dictation.answer(from: #"{"type":"error","code":"quota_exceeded","message":"Every account is at its weekly limit"}"#),
+            .refused(code: "quota_exceeded", message: "Every account is at its weekly limit")
         )
     }
 
-    /// A fresh segment after a pause does not start with the old one, so the
-    /// old text is preserved and the new segment is appended.
-    func testAFreshSegmentIsAppendedAfterThePreviousText() {
-        XCTAssertEqual(
-            Dictation.updateTranscript("first sentence.", new: "second sentence."),
-            "first sentence. second sentence."
-        )
+    func testAnUnreadableAnswerIsNotAnAnswer() {
+        XCTAssertNil(Dictation.answer(from: "nope"))
+        XCTAssertNil(Dictation.answer(from: #"{"type":"transcript"}"#))
+        XCTAssertNil(Dictation.answer(from: #"{"type":"progress"}"#))
     }
 
-    /// If the recognizer revises a word in the middle of the same segment,
-    /// most leading words still match, so we take the latest best reading.
-    func testAWordLevelRevisionReplacesInPlace() {
-        XCTAssertEqual(
-            Dictation.updateTranscript("I walked to the store", new: "I walked to a store"),
-            "I walked to a store"
-        )
+    func testARefusalNamesWisprFreesProblemPlainly() {
+        XCTAssertEqual(Dictation.refusalMessage(code: "quota_exceeded", message: "x"), "Wispr Free is out of words for this week.")
+        XCTAssertEqual(Dictation.refusalMessage(code: "upstream_error", message: "Wispr failed"), "Wispr failed")
+        XCTAssertEqual(Dictation.refusalMessage(code: "upstream_error", message: " "), "Couldn't transcribe that.")
     }
 
-    /// A brief backtrack (new partial shorter but still a prefix) keeps the
-    /// longer accumulated text.
-    func testABacktrackKeepsTheLongerTranscript() {
-        XCTAssertEqual(
-            Dictation.updateTranscript("first sentence", new: "first"),
-            "first sentence"
-        )
+    func testOnlyAServerRefusalIsReportedAsOne() {
+        XCTAssertNotNil(Dictation.handshakeRefusal(status: 503))
+        XCTAssertNotNil(Dictation.handshakeRefusal(status: 401))
+        XCTAssertNil(Dictation.handshakeRefusal(status: 502))
     }
 
-    /// A new sentence that happens to share the first word with the previous
-    /// sentence is still treated as a new segment.
-    func testASharedFirstWordIsNotEnoughToMergeAcrossSegments() {
-        XCTAssertEqual(
-            Dictation.updateTranscript("first sentence", new: "first word"),
-            "first sentence first word"
-        )
-    }
+    // MARK: - The socket request
 
-    // MARK: - Locale candidates
-
-    func testPreferredLanguageComesFirst() {
-        let locales = Dictation.localeCandidates(
-            preferredLanguages: ["fr-FR", "de-DE"],
-            current: Locale(identifier: "en-US")
-        )
-        XCTAssertEqual(Dictation.canonicalIdentifier(locales[0]), "fr_fr")
-        XCTAssertTrue(locales.map(Dictation.canonicalIdentifier).contains("en_us"))
-    }
-
-    func testEnglishIsNotDuplicatedWhenItIsAlreadyPreferred() {
-        let locales = Dictation.localeCandidates(
-            preferredLanguages: ["en-US"],
-            current: Locale(identifier: "en-US")
-        )
-        let keys = locales.map(Dictation.canonicalIdentifier)
-        XCTAssertEqual(keys, ["en_us"])
-    }
-
-    func testHyphenAndUnderscoreAreTheSameCandidate() {
-        let locales = Dictation.localeCandidates(
-            preferredLanguages: ["en-US"],
-            current: Locale(identifier: "en_US")
-        )
-        XCTAssertEqual(locales.map(Dictation.canonicalIdentifier), ["en_us"])
-    }
-
-    func testEnglishIsTheLastResortWhenNothingElseIsOffered() {
-        let locales = Dictation.localeCandidates(
-            preferredLanguages: [],
-            current: Locale(identifier: "ja-JP")
-        )
-        XCTAssertEqual(Dictation.canonicalIdentifier(locales[0]), "ja_jp")
-        XCTAssertEqual(locales.last.map(Dictation.canonicalIdentifier), "en_us")
-    }
-
-    func testPreferredLanguageProbingIsBounded() {
-        let locales = Dictation.localeCandidates(
-            preferredLanguages: ["fr-FR", "de-DE", "it-IT", "es-ES", "pt-BR"],
-            current: Locale(identifier: "ja-JP")
-        )
-        let keys = locales.map(Dictation.canonicalIdentifier)
-        XCTAssertEqual(Array(keys.prefix(3)), ["fr_fr", "de_de", "it_it"])
-        XCTAssertFalse(keys.contains("es_es"))
-        XCTAssertFalse(keys.contains("pt_br"))
-        XCTAssertEqual(Array(keys.suffix(2)), ["ja_jp", "en_us"])
+    func testTheSocketIsSignedAndUsesTheWebSocketScheme() throws {
+        let client = CompanionClient(connection: Connection(name: "Mac", host: "127.0.0.1", port: 8810), token: "t0k")
+        let request = try client.dictationRequest()
+        XCTAssertEqual(request.url?.absoluteString, "ws://127.0.0.1:8810/api/personal/dictation")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer t0k")
+        XCTAssertGreaterThanOrEqual(request.timeoutInterval, 25 * 60)
     }
 }

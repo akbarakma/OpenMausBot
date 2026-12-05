@@ -143,7 +143,7 @@ struct TranscriptAttachmentView: View {
     /// Fetches the bytes, for this chat's thread. Not the session itself:
     /// observing it redrew every attachment card on every publish.
     let actions: TranscriptActions
-    var foreground: Color = BubbleColor.mineText
+    let foreground: Color
 
     @State private var thumbnail: UIImage?
     @State private var thumbnailLoading = false

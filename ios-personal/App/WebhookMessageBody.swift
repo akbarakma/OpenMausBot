@@ -4,6 +4,7 @@ import CompanionCore
 struct WebhookMessageBody: View {
     let content: WebhookMessageContent
     @State private var expanded = false
+    @Environment(\.myBubble) private var myBubble
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -23,9 +24,9 @@ struct WebhookMessageBody: View {
                         .accessibilityIdentifier("webhook-payload")
                 }
                 .font(.caption)
-                .tint(BubbleColor.mineText)
+                .tint(myBubble.ink)
             }
         }
-        .foregroundStyle(BubbleColor.mineText)
+        .foregroundStyle(myBubble.ink)
     }
 }

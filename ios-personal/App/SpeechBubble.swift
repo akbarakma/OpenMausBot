@@ -4,6 +4,7 @@
 // from the reference vector (`docs/ios/bubble-tail-reference.svg`), scaled
 // so the reference's cap radius becomes this bubble's corner radius. That is why it curls in, drops, and ends soft rather than in a
 // point — the shape is the drawing, not a guess at it.
+import CompanionCore
 import SwiftUI
 
 struct SpeechBubble: Shape {
@@ -94,14 +95,55 @@ enum ChatText {
 /// The two bubble fills. Solid rather than translucent on purpose: the tail
 /// is part of the same fill, and a see-through bubble shows the seam.
 enum BubbleColor {
-    /// What you said. The mascot palette's blue, not the system's.
-    static let mine = MausPalette.color("blue")
-    static let mineText = Color.white
-
     /// What a bot said. Near-black on dark, white on the Light grey screen.
     static let theirs = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0.149, green: 0.149, blue: 0.161, alpha: 1)   // #262629
             : .white
     })
+}
+
+/// Your bubble and the composer's round button, matching the desktop's Simple mode. In a bot's chat both take the
+/// flat shade `userBubbleTone` (`src/lib/user-bubble-tone.ts`) gives that bot's colour, with the text colour it passed
+/// contrast against. A room keeps the desktop's grey bubble and accent button.
+struct MyBubble: Equatable {
+    let fill: Color
+    let ink: Color
+    let button: Color
+    let buttonInk: Color
+
+    static let room = MyBubble(fill: Color(hex: "#5a5a5a"), ink: Color(hex: "#f5f5f5"), button: Color(hex: "#1084fe"), buttonInk: .white)
+
+    static func of(_ chat: Chat) -> MyBubble {
+        guard case .bot = chat, let shade = shades[chat.color] else { return room }
+        return MyBubble(fill: Color(hex: shade.fill), ink: Color(hex: shade.ink), button: Color(hex: shade.fill), buttonInk: Color(hex: shade.ink))
+    }
+
+    /// Printed from the desktop's `userBubbleTone(color).background` and `.ink`. Regenerate both when MAUS_COLORS changes.
+    private static let shades: [String: (fill: String, ink: String)] = [
+        "green": ("#008739", "#ffffff"),
+        "blue": ("#0076d4", "#ffffff"),
+        "red": ("#d43e3e", "#ffffff"),
+        "orange": ("#af6100", "#ffffff"),
+        "purple": ("#8057C8", "#ffffff"),
+        "cyan": ("#008094", "#ffffff"),
+        "pink": ("#d03b73", "#ffffff"),
+        "yellow": ("#e9b61e", "#101410"),
+        "teal": ("#00846e", "#ffffff"),
+        "coral": ("#cd4826", "#ffffff"),
+        "silver": ("#70757c", "#ffffff"),
+        "chrome": ("#6e767f", "#ffffff"),
+    ]
+}
+
+private struct MyBubbleKey: EnvironmentKey {
+    static let defaultValue = MyBubble.room
+}
+
+extension EnvironmentValues {
+    /// Set once by ChatView for the chat on screen; every view that draws your words reads it.
+    var myBubble: MyBubble {
+        get { self[MyBubbleKey.self] }
+        set { self[MyBubbleKey.self] = newValue }
+    }
 }

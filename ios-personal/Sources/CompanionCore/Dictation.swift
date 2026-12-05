@@ -1,28 +1,16 @@
 // Composer dictation, the half that has no microphone.
 //
-// The Speech session lives in the app target — it needs AVFoundation and a
-// device. What lives here is the contract between that session and the text
-// field, because that is where the decisions are and where they can be
-// tested without a phone:
-//
-// - Partials *replace* each other after the text that was already in the
-//   composer. They never stack. The desktop helper works the same way
-//   (`src/components/Composer.tsx`): the base is frozen when the mic goes
-//   on, and every transcript line is `base + " " + spoken`.
-// - The recognizer's locale is the user's language, not a hardcoded
-//   English. A French speaker talking to an en-US recognizer gets
-//   nonsense, which is how this went wrong on the desktop the first time
-//   (`electron/resources/speech-helper.swift`). Same candidate list here.
+// The app streams 16 kHz PCM to the server's `/api/personal/dictation`, which relays it to Wispr Free and answers
+// once after stop. What lives here is the contract with the text field and with that answer, so it can be tested
+// without a phone. The base is frozen when the mic goes on, and the answer lands as `base + " " + spoken`.
 import Foundation
 
 public enum Dictation {
-    private static let maximumPreferredLanguages = 3
+    public static let path = "/api/personal/dictation"
 
-    /// Combine already-typed composer text with the current transcript.
+    /// Combine already-typed composer text with the transcript.
     ///
-    /// `base` is whatever was in the field when listening started, frozen
-    /// for the session. Pass that every time, not the live draft — passing
-    /// the live draft would append each partial onto the last one.
+    /// `base` is whatever was in the field when listening started, frozen for the session.
     public static func draft(base: String, transcript: String) -> String {
         let typed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let spoken = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,67 +19,45 @@ public enum Dictation {
         return "\(typed) \(spoken)"
     }
 
-    /// Merge a new formatted partial into the accumulated transcript.
-    ///
-    /// Partials for the same segment extend or revise the current text in
-    /// place. A fresh segment after a pause does not start with the previous
-    /// partial, so it is appended instead of replacing the accumulated text.
-    public static func updateTranscript(_ current: String, new: String) -> String {
-        let current = current.trimmingCharacters(in: .whitespacesAndNewlines)
-        let new = new.trimmingCharacters(in: .whitespacesAndNewlines)
-        if new.isEmpty { return current }
-        if current.isEmpty { return new }
-
-        // Same segment: the recognizer lengthened the current text.
-        if new.hasPrefix(current) { return new }
-
-        // Same segment with a brief backtrack: keep the longer version.
-        if current.hasPrefix(new) { return current }
-
-        // Same segment with a word-level revision: most leading words match.
-        let currentWords = current.split(separator: " ")
-        let newWords = new.split(separator: " ")
-        let commonWordCount = zip(currentWords, newWords)
-            .prefix(while: { $0.lowercased() == $1.lowercased() })
-            .count
-        if commonWordCount >= 2, commonWordCount * 2 >= currentWords.count {
-            return new
-        }
-
-        // New segment after a pause: append, separated by a space.
-        return draft(base: current, transcript: new)
+    public enum Answer: Equatable, Sendable {
+        case transcript(String)
+        case refused(code: String, message: String)
     }
 
-    /// Locales to try, in order. First available recognizer wins.
-    ///
-    /// Preferred languages, then the current locale, then en-US as a last
-    /// resort so a device with no speech support for the user's language
-    /// still has something to attempt rather than failing closed with no
-    /// explanation.
-    public static func localeCandidates(
-        preferredLanguages: [String] = Locale.preferredLanguages,
-        current: Locale = .current
-    ) -> [Locale] {
-        var seen = Set<String>()
-        var result: [Locale] = []
-        func add(_ locale: Locale) {
-            // "en-US" and "en_US" are the same recognizer. Canonicalize so
-            // the fallback does not add a duplicate of a locale we already
-            // tried under a different identifier spelling.
-            let key = canonicalIdentifier(locale)
-            guard seen.insert(key).inserted else { return }
-            result.append(locale)
+    /// The server's one message: `{"type":"transcript","text"}` or `{"type":"error","code","message"}`. Nil for
+    /// anything else, which the stream treats as a broken connection.
+    public static func answer(from text: String) -> Answer? {
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return nil }
+        switch object["type"] as? String {
+        case "transcript":
+            return (object["text"] as? String).map(Answer.transcript)
+        case "error":
+            guard let code = object["code"] as? String else { return nil }
+            return .refused(code: code, message: object["message"] as? String ?? "")
+        default:
+            return nil
         }
-        for language in preferredLanguages.prefix(maximumPreferredLanguages) {
-            add(Locale(identifier: language))
-        }
-        add(current)
-        add(Locale(identifier: "en-US"))
-        return result
     }
 
-    /// Lowercased BCP-47 with underscores, so `en-US` and `en_US` collide.
-    public static func canonicalIdentifier(_ locale: Locale) -> String {
-        locale.identifier.lowercased().replacingOccurrences(of: "-", with: "_")
+    /// What the composer shows for a refusal. Wispr Free's own words name a quota or a sign-in problem plainly.
+    public static func refusalMessage(code: String, message: String) -> String {
+        switch code {
+        case "quota_exceeded": return "Wispr Free is out of words for this week."
+        case "no_accounts", "accounts_signed_out": return "Wispr Free has no signed-in account."
+        case "too_long": return "That recording is too long."
+        default:
+            let words = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            return words.isEmpty ? "Couldn't transcribe that." : words
+        }
+    }
+
+    /// The handshake status of a socket the server turned down, as a message, or nil when it is a network failure.
+    public static func handshakeRefusal(status: Int) -> String? {
+        switch status {
+        case 401, 403: return "The server didn't accept this phone. Pair it again."
+        case 404: return "This server has no dictation. Update MausBot on it."
+        case 503: return "Dictation isn't set up on the server."
+        default: return nil
+        }
     }
 }

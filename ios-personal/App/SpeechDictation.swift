@@ -1,265 +1,328 @@
-// On-device dictation for the composer.
+// Composer dictation through Wispr Free, streamed the way Orebyte streams it.
 //
-// Same engine as the desktop helper (`electron/resources/speech-helper.swift`):
-// `SFSpeechRecognizer` on an `AVAudioEngine` tap, partials streamed into the
-// text field, press to stop. Composer mode, not call mode — there is no
-// silence endpointing. The phone is better at this than the Mac was: the
-// recognizer is in the same process as the field, so there is no helper
-// binary, no TCC bundle dance, and no `open -W`.
-//
-// On-device when the recognizer supports it, so talking to a bot does not
-// become talking to Apple's servers. Locales come from `Dictation.localeCandidates`
-// rather than a hardcoded en-US, for the same reason the desktop helper
-// stopped hardcoding one.
-//
-// Lives in the app target on purpose. CompanionCore is Foundation-only so
-// `swift test` can run without a simulator; Speech and AVAudioEngine are
-// the opposite of that.
+// The mic records 16 kHz mono 16-bit PCM and sends each tap buffer to the server's `/api/personal/dictation` socket
+// as it arrives, so the text comes back about half a second after stop. The server holds the Wispr Free token,
+// applies the dictionary, and falls back to Wispr's file route if its live socket breaks. Text lands only at the end.
 import AVFoundation
 import Combine
-import Speech
 import CompanionCore
 import SwiftUI
 
 @MainActor
 final class SpeechDictation: ObservableObject {
-    private static let cancellationCodes: [String: Set<Int>] = [
-        "kLSRErrorDomain": [209, 216],
-        "kAFAssistantErrorDomain": [216],
-    ]
-
     @Published private(set) var isListening = false
-    /// True from `start` until capture is running or the attempt fails.
-    /// Publishing it keeps the frozen composer base protected while the
-    /// system permission sheets are still in flight.
+    /// True from `start` until capture is running or the attempt fails, so the permission sheet can't lose the base.
     @Published private(set) var isStarting = false
+    /// After stop, while the server transcribes.
+    @Published private(set) var isTranscribing = false
     @Published private(set) var transcript = ""
     @Published private(set) var error: LocalizedStringKey?
 
-    /// Composer text captured when listening started. Frozen for the
-    /// session so each partial replaces the last rather than stacking.
-    /// ChatView reads this from `onChange(of: transcript)` and must not
-    /// substitute the live draft.
+    /// Composer text captured when listening started. ChatView joins the answer to this, not the live draft.
     private(set) var base = ""
 
-    private var recognizer: SFSpeechRecognizer?
-    private var audioEngine: AVAudioEngine?
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
-    private var tapInstalled = false
-    private var stopping = false
-    /// Bumped on every start/stop so an authorization that finishes after
-    /// the user already cancelled cannot open the mic.
+    private var capture: DictationCapture?
+    private var stream: DictationStream?
+    /// Bumped on every start and cancel, so a late permission answer or transcript can't reach the next session.
     private var generation = 0
     private var startTask: Task<Void, Never>?
+    private var finishTask: Task<Void, Never>?
 
-    func toggle(capturing base: String) {
-        if isListening || isStarting {
-            stop()
-        } else {
-            start(base: base)
+    var isBusy: Bool { isListening || isStarting || isTranscribing }
+
+    /// The mic button: start, or send what was said.
+    func toggle(capturing base: String, request: () -> URLRequest?) {
+        if isTranscribing { return }
+        if isStarting { return stop() }
+        if isListening { return finish() }
+        guard let request = request() else {
+            error = "Connect to your computer first."
+            return
         }
-    }
-
-    private func start(base: String) {
-        guard !isListening, !isStarting else { return }
         error = nil
         self.base = base.trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = ""
         isStarting = true
         generation += 1
         let gen = generation
-        startTask = Task { await actuallyStart(generation: gen) }
+        startTask = Task { await actuallyStart(request: request, generation: gen) }
     }
 
+    /// Sends what was recorded and waits for the text. An interrupted mic (a call, AirPods) ends here too.
+    func finish() {
+        guard isListening, let stream else { return }
+        let gen = generation
+        releaseMic()
+        isListening = false
+        isTranscribing = true
+        finishTask = Task {
+            let outcome: Result<String, Error>
+            do { outcome = .success(try await stream.finish()) } catch { outcome = .failure(error) }
+            guard gen == generation else { return }
+            isTranscribing = false
+            self.stream = nil
+            switch outcome {
+            case .success(let text): transcript = text
+            case .failure(let failure): show(failure)
+            }
+        }
+    }
+
+    /// Drops the recording: the person sent, left the chat, or opened a sheet.
     func stop() {
+        generation += 1
         startTask?.cancel()
         startTask = nil
-        generation += 1
+        finishTask?.cancel()
+        finishTask = nil
+        stream?.cancel()
+        stream = nil
+        releaseMic()
         isStarting = false
-        stopping = true
         isListening = false
-        teardown()
+        isTranscribing = false
     }
 
-    // MARK: - Authorization
-
-    private func actuallyStart(generation gen: Int) async {
-        let speech = await requestSpeechAuthorization()
-        guard gen == generation, !Task.isCancelled else {
-            return
-        }
-        guard speech == .authorized else {
-            isStarting = false
-            error = Self.speechDeniedMessage
-            return
-        }
-
+    private func actuallyStart(request: URLRequest, generation gen: Int) async {
         let mic = await MicrophonePermission.request()
-        guard gen == generation, !Task.isCancelled else {
-            return
-        }
+        guard gen == generation, !Task.isCancelled else { return }
         guard mic else {
             isStarting = false
             error = Self.micDeniedMessage
             return
         }
-
-        do {
-            try beginCapture(generation: gen)
-            isStarting = false
-        } catch CaptureError.noRecognizer {
-            isStarting = false
-            error = "Dictation isn't available for this language."
-            teardown()
-        } catch {
-            isStarting = false
-            self.error = "Couldn't start the microphone."
-            teardown()
-        }
-    }
-
-    private func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
-        await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status)
-            }
-        }
-    }
-
-    // MARK: - Capture
-
-    private func beginCapture(generation gen: Int) throws {
-        let recognizer = Dictation.localeCandidates()
-            .compactMap { SFSpeechRecognizer(locale: $0) }
-            .first { $0.isAvailable }
-        guard let recognizer else {
-            throw CaptureError.noRecognizer
-        }
-        self.recognizer = recognizer
-
-        // Take ownership of the shared session before reconfiguring it:
-        // the audible voice note (if any) pauses here, and transcript
-        // playback stays off until teardown() returns the session.
-        VoiceNoteCenter.shared.beginInputOwnership(.dictation)
-
-        let session = AVAudioSession.sharedInstance()
-        // `.record` rather than `.playAndRecord`: this is composer
-        // dictation, not a call, and holding the playback route would
-        // duck whatever else is on the phone for no reason.
-        try session.setCategory(.record, mode: .measurement)
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
-
-        let engine = AVAudioEngine()
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        // The desktop helper does not set this (it is a CLI talking to an
-        // older Speech.framework), but a chat message is better with the
-        // commas the recognizer already knows about.
-        request.addsPunctuation = true
-        request.taskHint = .dictation
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
-
-        // Keep the engine on self before start() so a throw still has
-        // something for teardown to remove the tap from. A local engine
-        // that fails to start would leave tapInstalled true and the next
-        // teardown would removeTap on a new engine that has none — which
-        // is an exception, not a no-op.
-        audioEngine = engine
-        recognitionRequest = request
-
-        // The tap format is only valid after the session is active.
-        // Installing against a 0-channel format is the usual "it works
-        // in the sample and fails here" failure.
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.channelCount > 0 else {
-            throw CaptureError.silentInput
-        }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
-        }
-        tapInstalled = true
-        engine.prepare()
-        try engine.start()
-
-        stopping = false
-        isListening = true
-
-        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, recognitionError in
+        let stream = DictationStream(request: request) { [weak self] failure in
             Task { @MainActor in
-                self?.handle(
-                    result: result,
-                    recognitionError: recognitionError,
-                    generation: gen
-                )
+                guard let self, gen == self.generation else { return }
+                self.stop()
+                self.show(failure)
             }
         }
-    }
-
-    private func handle(
-        result: SFSpeechRecognitionResult?,
-        recognitionError: Error?,
-        generation gen: Int
-    ) {
-        // A cancelled task can still deliver a partial or a 209 after the
-        // next session has already started. `isListening` is true then too,
-        // so generation is what keeps this callback from rewriting the
-        // new draft or stopping the new capture.
-        guard gen == generation, !stopping, isListening else { return }
-        if let result {
-            transcript = Dictation.updateTranscript(transcript, new: result.bestTranscription.formattedString)
-            // Composer dictation does not wait for isFinal — the last
-            // partial is what you send. If the recognizer finalizes on
-            // its own (rare without endAudio), just stop listening.
-            if result.isFinal {
-                stop()
-                return
-            }
-        }
-        guard let recognitionError else { return }
-        let ns = recognitionError as NSError
-        // Speech uses separate internal domains for local-recognizer and
-        // assistant cancellation. Keep the observed codes scoped to their
-        // domains: other values (notably assistant 1110, no speech) are real
-        // recognition failures and should remain visible.
-        if Self.cancellationCodes[ns.domain]?.contains(ns.code) == true {
+        self.stream = stream
+        let capture = DictationCapture()
+        self.capture = capture
+        do {
+            // Take the shared audio session first, so a playing voice note pauses and stays off until releaseMic().
+            VoiceNoteCenter.shared.beginInputOwnership(.dictation)
+            let session = AVAudioSession.sharedInstance()
+            // `.record`, not `.playAndRecord`: this is a composer, not a call, so nothing else needs ducking.
+            try session.setCategory(.record, mode: .measurement)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            try capture.start(onPacket: { stream.append($0) }, onBroken: { [weak self] in
+                Task { @MainActor in
+                    guard let self, gen == self.generation else { return }
+                    self.finish()
+                }
+            })
+            isStarting = false
+            isListening = true
+        } catch {
             stop()
-            return
+            self.error = "Couldn't start the microphone."
         }
-        self.error = "Couldn't transcribe that."
-        stop()
     }
 
-    private func teardown() {
-        // Drop the tap before ending the request: a buffer that arrives
-        // after endAudio() can fail the task instead of being ignored.
-        if let engine = audioEngine {
-            if tapInstalled {
-                engine.inputNode.removeTap(onBus: 0)
-                tapInstalled = false
-            }
-            if engine.isRunning { engine.stop() }
-        }
-        recognitionTask?.cancel()
-        recognitionTask = nil
-        recognitionRequest?.endAudio()
-        recognitionRequest = nil
-        audioEngine = nil
-        recognizer = nil
+    private func releaseMic() {
+        guard capture != nil else { return }
+        capture?.stop()
+        capture = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         VoiceNoteCenter.shared.endInputOwnership(.dictation)
     }
 
-    private enum CaptureError: Error {
-        case silentInput
-        case noRecognizer
+    private func show(_ failure: Error) {
+        switch failure {
+        case is CancellationError: return
+        case DictationStream.Failure.refused(let message): error = LocalizedStringKey(message)
+        default: error = "Couldn't reach the server. Try again."
+        }
     }
 
-    static let speechDeniedMessage: LocalizedStringKey =
-        "Dictation needs Speech Recognition access. Enable it in Settings → OpenMausMobile."
     static let micDeniedMessage: LocalizedStringKey =
         "Dictation needs Microphone access. Enable it in Settings → OpenMausMobile."
+}
+
+/// Orebyte's `DictationCapture`: the input node's native format converted to 16 kHz mono 16-bit, one packet per tap.
+final class DictationCapture: @unchecked Sendable {
+    private let engine = AVAudioEngine()
+    private var observer: NSObjectProtocol?
+    private var tapInstalled = false
+
+    func start(onPacket: @escaping @Sendable (Data) -> Void, onBroken: @escaping @Sendable () -> Void) throws {
+        let input = engine.inputNode
+        let inputFormat = input.outputFormat(forBus: 0)
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
+              let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
+              let converter = AVAudioConverter(from: inputFormat, to: format) else {
+            throw CaptureError.noInput
+        }
+        input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { buffer, _ in
+            let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate)) + 64
+            guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
+            var supplied = false
+            var error: NSError?
+            converter.convert(to: converted, error: &error) { _, status in
+                guard !supplied else { status.pointee = .noDataNow; return nil }
+                supplied = true
+                status.pointee = .haveData
+                return buffer
+            }
+            guard error == nil, converted.frameLength > 0, let channel = converted.int16ChannelData?[0] else { return }
+            onPacket(Data(bytes: channel, count: Int(converted.frameLength) * 2))
+        }
+        tapInstalled = true
+        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in
+            onBroken()
+        }
+        engine.prepare()
+        try engine.start()
+    }
+
+    func stop() {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        if tapInstalled {
+            engine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        if engine.isRunning { engine.stop() }
+    }
+
+    private enum CaptureError: Error { case noInput }
+}
+
+/// Orebyte's `DictationStream`: PCM goes out in order while recording, then stop, then one answer.
+final class DictationStream: @unchecked Sendable {
+    enum Failure: Error {
+        /// The server said no. Sending the same audio again would get the same answer.
+        case refused(String)
+        case network
+    }
+
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        // The server sends nothing until the recording stops, so the timeout must outlast a recording.
+        configuration.timeoutIntervalForRequest = 25 * 60
+        configuration.timeoutIntervalForResource = 25 * 60
+        return URLSession(configuration: configuration)
+    }()
+    /// The server waits up to 60 s for Wispr's live answer, then up to 120 s for its file route.
+    private static let answerSeconds: Double = 190
+
+    private let queue = DispatchQueue(label: "com.akbarakma.mausbot.dictation.stream", qos: .userInitiated)
+    private let task: URLSessionWebSocketTask
+    private let onFailure: @Sendable (Failure) -> Void
+    private var outbox: [URLSessionWebSocketTask.Message] = []
+    private var sending = false
+    private var stopped = false
+    private var result: Result<String, Error>?
+    private var waiter: CheckedContinuation<String, Error>?
+    private var timeout: DispatchWorkItem?
+
+    /// `onFailure` runs once if the recording fails before it ends, so the composer says so while the person talks.
+    init(request: URLRequest, onFailure: @escaping @Sendable (Failure) -> Void) {
+        self.onFailure = onFailure
+        task = Self.session.webSocketTask(with: request)
+        queue.async { [self] in
+            task.resume()
+            receive()
+        }
+    }
+
+    func append(_ pcm: Data) {
+        queue.async { [self] in
+            guard result == nil, !stopped else { return }
+            outbox.append(.data(pcm))
+            send()
+        }
+    }
+
+    func finish() async throws -> String {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async { [self] in
+                    if let result { return continuation.resume(with: result) }
+                    guard waiter == nil else { return continuation.resume(throwing: Failure.network) }
+                    waiter = continuation
+                    stopped = true
+                    outbox.append(.string(#"{"type":"stop"}"#))
+                    send()
+                    let timeout = DispatchWorkItem { [weak self] in self?.resolve(.failure(Failure.network)) }
+                    self.timeout = timeout
+                    queue.asyncAfter(deadline: .now() + Self.answerSeconds, execute: timeout)
+                }
+            }
+        } onCancel: { cancel() }
+    }
+
+    func cancel() {
+        queue.async { [self] in resolve(.failure(CancellationError())) }
+    }
+
+    private func send() {
+        guard !sending, result == nil, !outbox.isEmpty else { return }
+        sending = true
+        task.send(outbox.removeFirst()) { [weak self] error in
+            guard let self else { return }
+            queue.async {
+                self.sending = false
+                if error != nil {
+                    // A failed send means the socket is closing. The server may have written its answer first,
+                    // so give receive() a moment to read it before calling this a network failure.
+                    self.queue.asyncAfter(deadline: .now() + 2) { self.broke() }
+                    return
+                }
+                self.send()
+            }
+        }
+    }
+
+    private func receive() {
+        task.receive { [weak self] message in
+            guard let self else { return }
+            queue.async {
+                guard self.result == nil else { return }
+                switch message {
+                case .success(.string(let text)): self.handle(text)
+                case .success: self.receive()
+                case .failure: self.broke()
+                }
+            }
+        }
+    }
+
+    private func handle(_ text: String) {
+        switch Dictation.answer(from: text) {
+        case .transcript(let words):
+            resolve(.success(words))
+        case .refused(let code, let message):
+            let failure = Failure.refused(Dictation.refusalMessage(code: code, message: message))
+            if waiter == nil { onFailure(failure) }
+            resolve(.failure(failure))
+        case nil:
+            resolve(.failure(Failure.network))
+        }
+    }
+
+    private func broke() {
+        guard result == nil else { return }
+        if let status = (task.response as? HTTPURLResponse)?.statusCode, let message = Dictation.handshakeRefusal(status: status) {
+            let failure = Failure.refused(message)
+            if waiter == nil { onFailure(failure) }
+            return resolve(.failure(failure))
+        }
+        if waiter == nil { onFailure(.network) }
+        resolve(.failure(Failure.network))
+    }
+
+    private func resolve(_ result: Result<String, Error>) {
+        guard self.result == nil else { return }
+        self.result = result
+        outbox = []
+        timeout?.cancel()
+        timeout = nil
+        task.cancel(with: .normalClosure, reason: nil)
+        waiter?.resume(with: result)
+        waiter = nil
+    }
 }

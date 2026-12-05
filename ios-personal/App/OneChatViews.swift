@@ -349,6 +349,7 @@ struct ExchangeSheet: View {
 /// A side job or an automation run, read-only: what was asked and what the bot said.
 struct WorkThreadSheet: View {
     let ref: ThreadRef
+    @Environment(\.myBubble) private var myBubble
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -391,10 +392,10 @@ struct WorkThreadSheet: View {
             if mine { Spacer(minLength: 48) }
             MarkdownText(source: message.text ?? "")
                 .font(.system(size: 15))
-                .foregroundStyle(mine ? BubbleColor.mineText : Color.primary)
+                .foregroundStyle(mine ? myBubble.ink : Color.primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(mine ? BubbleColor.mine : BubbleColor.theirs))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(mine ? myBubble.fill : BubbleColor.theirs))
             if !mine { Spacer(minLength: 48) }
         }
     }

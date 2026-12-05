@@ -1875,6 +1875,11 @@ final class Session: ObservableObject {
     }
 
     /// Stop the turn running in this conversation — a bot's thread or a room.
+    /// The composer mic's socket to this server, or nil while no computer is connected.
+    func dictationRequest() -> URLRequest? {
+        try? client?.dictationRequest()
+    }
+
     func interrupt(_ chat: Chat) async {
         switch chat {
         case let .bot(bot): await interrupt(bot: bot)
