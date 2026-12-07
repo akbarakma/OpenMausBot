@@ -104,6 +104,14 @@ below.
   now be another bot's browser, is never used. The page-dialog watch then reads Chrome's DevTools address from
   `DevToolsActivePort` in the profile (`devToolsUrlWhileWorking`), since the daemon's `cdp_url` waits too.
 
+- **Photo caching.** Upstream sends a message's screen image, its files and its stored images with `no-store`, so
+  every view downloads them again. A server with one chat has one person, so the reason upstream gives for
+  `no-store` on `/api/attachments/`, one member's copy reused for another, does not apply. With one chat they are `private, max-age=2592000, immutable`: the desktop and phone keep them 30 days,
+  and `private` keeps Cloudflare from storing them. A media grant's range responses stay `no-store`.
+  A client that hangs up while the file route is still opening a file, such as a phone scrolling past a photo, has
+  already fired `close`. Upstream's stream then never closes the file, and Node ends the server when it
+  garbage-collects the handle. The route closes it at once (`closeIfClientLeft`).
+
 - **1Password cards.** Upstream skips 1Password Credit Card items. With one chat, each one is a Vault secret whose
   name reads the card number and whose fields read the cardholder name, type, CVV, expiry date and any custom text
   field. `@1password/sdk` 0.5.0 returns a card's built-in expiry as `Unsupported` with no value, so the server reads
@@ -185,6 +193,8 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/skills.ts` | `stableSkillFile` around a manifest skill's path in `skillsSystemPrompt` |
 | `server/memory-upkeep.ts` | `topicsWithNotes` around `memoryTopicIndex` in the capture call's prompt |
 | `server/index.ts` | `dictationRoutes({ upgrades })` from `server/personal-dictation.ts`, after `restRoutes` |
+| `server/routes/threads.ts` | `messageMediaCacheControl()` from `server/personal-media.ts` as the `cache-control` of the screen image route, the message file route except a media grant's, and an image from `GET /api/attachments/<name>` |
+| `server/routes/threads.ts` | `closeIfClientLeft(stream, res)` from `server/personal-media.ts` after the message file route's `close` listener |
 
 `server/index.ts` and `server/store.ts` are at their size limit in
 `scripts/testing/file-size-ratchet.test.ts`, so each line above joins an

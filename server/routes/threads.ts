@@ -25,6 +25,7 @@ import { resolveRequestAuth, type RequestAuth, type ResolveOptions } from "../re
 import type { queuedSteerSnapshot } from "../steer-queue.ts";
 import type { BotRecord, GroupRecord, Message, Store } from "../store.ts";
 import { answerAsleep, backgroundWhileAsleep } from "../cloud-power.ts";
+import { closeIfClientLeft, messageMediaCacheControl } from "../personal-media.ts";
 import { createJobRoutes } from "./jobs.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./table.ts";
 
@@ -173,7 +174,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       res.writeHead(200, {
         "content-type": message.mime ?? "image/png",
         "content-length": String(bytes.byteLength),
-        "cache-control": "private, no-store",
+        "cache-control": messageMediaCacheControl(),
       });
       return res.end(bytes);
     }
@@ -317,7 +318,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
         "content-disposition": mediaGrant
           ? messageFileDisposition(messageFileDownloadName(downloadName, file.name), "inline")
           : inline ? "inline" : messageFileDisposition(messageFileDownloadName(downloadName, file.name)),
-        "cache-control": "private, no-store",
+        "cache-control": mediaGrant ? "private, no-store" : messageMediaCacheControl(),
         "cdn-cache-control": "no-store",
         "cloudflare-cdn-cache-control": "no-store",
         pragma: "no-cache",
@@ -337,6 +338,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       const stream = file.handle.createReadStream({ start, end, autoClose: true });
       stream.on("error", () => res.destroy());
       res.on("close", () => stream.destroy());
+      closeIfClientLeft(stream, res);
       stream.pipe(res);
       return;
     }
@@ -467,7 +469,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       // Visibility is decided per request, so the browser must never reuse one member's copy for another identity.
       const headers = {
         "content-type": attachment.mime,
-        "cache-control": "private, no-store",
+        "cache-control": attachment.mime.startsWith("image/") ? messageMediaCacheControl() : "private, no-store",
         "x-content-type-options": "nosniff",
       };
       if (attachment.mime.startsWith("audio/")) {
