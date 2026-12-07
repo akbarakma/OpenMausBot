@@ -182,7 +182,7 @@ final class Session: ObservableObject {
     )
     private var outboxLoops: [String: Task<Void, Never>] = [:]
     private var outboxSleepers: [String: Task<Void, Never>] = [:]
-    private var outboxInFlight: Set<String> = []
+    @Published private var outboxInFlight: Set<String> = []
     private var outboxAttempts: [String: Int] = [:]
     private let mediaCache = MediaDiskCache(
         root: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
