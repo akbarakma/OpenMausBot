@@ -1049,9 +1049,14 @@ public struct CompanionClient: Sendable {
         )
     }
 
+    /// Seconds of silence before a photo or file download gives up. A big
+    /// photo on a slow link can pause longer than an API answer would.
+    static let downloadIdleTimeout: TimeInterval = 60
+
     /// The pixels of one screen message.
     public func image(threadId: String, messageId: String) async throws -> Data {
-        let imageRequest = try makeRequest("GET", "/api/threads/\(threadId)/messages/\(messageId)/image")
+        var imageRequest = try makeRequest("GET", "/api/threads/\(threadId)/messages/\(messageId)/image")
+        imageRequest.timeoutInterval = Self.downloadIdleTimeout
         let (data, response) = try await perform(imageRequest)
         try Self.check(response, data)
         return data
@@ -1069,11 +1074,12 @@ public struct CompanionClient: Sendable {
         guard Self.validRouteID(threadId), Self.validRouteID(messageId),
               case let .desktopFile(path) = LocalMessageLink.resolve(rawPath)
         else { throw APIError.badURL }
-        let request = try makeRequest(
+        var request = try makeRequest(
             "POST",
             "/api/threads/\(threadId)/messages/\(messageId)/file",
             body: ["path": path]
         )
+        request.timeoutInterval = Self.downloadIdleTimeout
         let (data, response) = try await perform(request)
         try Self.check(response, data)
         guard let http = response as? HTTPURLResponse else {
@@ -1903,9 +1909,9 @@ public struct CompanionClient: Sendable {
     /// A session for a connection that is meant to stay open for hours.
     ///
     /// `timeoutIntervalForRequest` is the *idle* timeout — the gap between
-    /// bytes, not the lifetime of the request — so 90s is comfortably above
-    /// the harness's 25-second keepalive comment while still noticing a
-    /// connection that genuinely died.
+    /// bytes, not the lifetime of the request. The harness sends a keepalive
+    /// every 15 seconds, so 40s of silence is two missed keepalives: the
+    /// connection died, and waiting longer only delays the reconnect.
     ///
     /// Emphatically NOT `request.timeoutInterval = .greatestFiniteMagnitude`,
     /// which is what this used to be. It reads like "never time out", but
@@ -1913,9 +1919,11 @@ public struct CompanionClient: Sendable {
     /// time, and 1.8e308 does not survive that arithmetic: the request opens
     /// and then never delivers a byte. The stream appeared to hang forever
     /// with no error to show for it.
+    static let streamIdleTimeout: TimeInterval = 40
+
     static let streaming: URLSession = {
         let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = 90
+        configuration.timeoutIntervalForRequest = Self.streamIdleTimeout
         // Fail, don't wait. A waiting task suspends the request timeout and
         // throws nothing for up to a week, so an app with cellular data off,
         // or a path the system holds closed, sat on "Connecting…" forever on
@@ -1929,8 +1937,8 @@ public struct CompanionClient: Sendable {
 
     /// A quick answer from this route before the event stream is opened on
     /// it, for a phone with more than one route to try. The stream's own
-    /// 90-second timeout also covers connecting, so a home-network address
-    /// dialled from 5G took a minute and a half to give up; this gives up in
+    /// idle timeout also covers connecting, so a home-network address
+    /// dialled from 5G took that long to give up; this gives up in
     /// seconds. Throws only what is about the route — no answer, or a gateway
     /// saying the tunnel is down — so the caller can move on; any other
     /// answer means the route works and the stream should be tried.
@@ -1968,12 +1976,8 @@ public struct CompanionClient: Sendable {
         // `makeRequest` stamps every request with the 20 seconds that suit a
         // call-and-answer API, and a per-request timeout *overrides* the
         // session's `timeoutIntervalForRequest` rather than deferring to it —
-        // so the 90 seconds configured just above was never in effect here.
-        // The harness sends a keepalive comment every 25 seconds, which is
-        // already past 20: a stream with nothing to say would time out on its
-        // first quiet gap and reconnect, forever, looking like a flaky network
-        // rather than a number in the wrong place.
-        streamRequest.timeoutInterval = 90
+        // so the session's idle timeout was never in effect here. Set it again.
+        streamRequest.timeoutInterval = Self.streamIdleTimeout
         return eventStream(request: streamRequest, session: streamingSession ?? Self.streaming)
     }
 }

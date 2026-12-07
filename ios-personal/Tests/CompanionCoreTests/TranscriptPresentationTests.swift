@@ -133,8 +133,8 @@ final class TranscriptPresentationTests: XCTestCase {
     // MARK: - Live narration at Hidden (Omkar's call, 2026-10-03)
 
     /// At Hidden the phone should read like a chat: while the bot works, its
-    /// in-between messages are one grey status line, not a pile of bubbles.
-    func testHiddenTurnsLiveNarrationIntoOneStatusLine() throws {
+    /// in-between messages stay out of the transcript, not a pile of bubbles.
+    func testHiddenLeavesLiveNarrationOut() throws {
         let transcript = try messages("""
         [
           {"id":"old","role":"bot","kind":"text","at":500,"text":"Earlier, unfinished","turnId":"turn-0"},
@@ -146,7 +146,6 @@ final class TranscriptPresentationTests: XCTestCase {
         """)
         let live = liveNarration(transcript, busy: true, detail: .hidden)
         XCTAssertEqual(live.hiddenIds, ["n1", "n2"])
-        XCTAssertEqual(live.latest, "Found it, fixing now")
         // Only the turn answering the latest message: an older unfinished turn stays as it was.
         XCTAssertFalse(live.hiddenIds.contains("old"))
     }

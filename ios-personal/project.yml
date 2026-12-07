@@ -131,6 +131,8 @@ targets:
           your computer.
         NSMicrophoneUsageDescription: >-
           OpenMausMobile listens while you dictate a message to a bot.
+        NSPhotoLibraryAddUsageDescription: >-
+          MausBot saves the photos you choose from a chat to your library.
         NSBonjourServices:
           - _openmausbot._tcp
         # The companion listener is plain HTTP on a local address. ATS has

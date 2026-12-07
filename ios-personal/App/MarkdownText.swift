@@ -95,6 +95,7 @@ struct MarkdownText: View {
     /// bubbles pass `message-<id>-scroll`. Streaming and file preview pass nil.
     var scrollIdentifier: String? = nil
     var openLink: ((URL) -> OpenURLAction.Result)?
+    @State private var expandedTable: MarkdownTable?
 
     init(
         source: String,
@@ -222,75 +223,49 @@ struct MarkdownText: View {
     /// `tail` is set on the live reply's last block: the caret goes after its
     /// last cell, and nothing measured from it is kept with settled tables.
     private func tableView(_ table: MarkdownTable, tail: Bool, scrollIdentifier: String?) -> some View {
-        let widths = columnWidths(table, live: tail)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
-                GridRow {
-                    ForEach(Array(table.headers.enumerated()), id: \.offset) { index, header in
-                        cell(
-                            header,
-                            width: widths[index],
-                            alignment: table.alignments[index],
-                            weight: .semibold,
-                            tail: tail && table.rows.isEmpty && index == table.headers.count - 1,
-                            live: tail,
-                            identifier: scrollIdentifier.map { "\($0)-cell-0-\(index)" }
-                        )
-                    }
-                }
-                if !table.headers.isEmpty {
-                    Divider().gridCellColumns(table.headers.count)
-                }
-                ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { index, value in
-                            let isLast = rowIndex == table.rows.count - 1 && index == row.count - 1
-                            cell(
-                                value,
-                                width: widths[index],
-                                alignment: table.alignments[index],
-                                weight: .regular,
-                                tail: tail && isLast,
-                                live: tail,
-                                identifier: scrollIdentifier.map { "\($0)-cell-\(rowIndex + 1)-\(index)" }
-                            )
-                        }
-                    }
-                }
-            }
-            .padding(.vertical, 4)
+        let natural = columnWidths(table, live: tail)
+        return TableCard(
+            widths: natural.map { min($0, Self.inlineCellCap) },
+            rows: table.rows.count + 1,
+            scrollIdentifier: scrollIdentifier,
+            expand: tail ? nil : { expandedTable = table }
+        ) { row, column, width in
+            cell(table, row: row, column: column, width: width, tail: tail, identifier: scrollIdentifier)
         }
-        .background(alignment: .topLeading) {
-            if let scrollIdentifier {
-                Color.white.opacity(0.001)
-                    .frame(width: 12, height: 12)
-                    .accessibilityIdentifier(scrollIdentifier)
+        .fullScreenCover(item: $expandedTable) { shown in
+            ExpandedTable {
+                TableCard(
+                    widths: columnWidths(shown, live: false).map { min($0, Self.expandedCellCap) },
+                    rows: shown.rows.count + 1, scrollIdentifier: nil, expand: nil, vertical: true
+                ) { row, column, width in
+                    cell(shown, row: row, column: column, width: width, tail: false, identifier: nil)
+                        .textSelection(.enabled)
+                }
             }
         }
     }
 
+    private static let inlineCellCap: CGFloat = 180
+    private static let expandedCellCap: CGFloat = 280
+    private static let tableFontSize: CGFloat = 16
+
+    @ViewBuilder
     private func cell(
-        _ text: String,
-        width: CGFloat,
-        alignment: MarkdownTableAlignment,
-        weight: Font.Weight,
-        tail: Bool,
-        live: Bool,
-        identifier: String?
+        _ table: MarkdownTable, row: Int, column: Int, width: CGFloat, tail: Bool, identifier: String?
     ) -> some View {
+        let values = row == 0 ? table.headers : table.rows[row - 1]
+        let text = column < values.count ? values[column] : ""
+        let isLast = row == table.rows.count && column == table.headers.count - 1
         // One inline render serves both the drawn words and the spoken ones.
-        let attributed = attributedInline(text, live: live)
-        return Color.clear
-            .frame(width: tail ? width + caretWidth : width, height: 22)
-            .overlay(alignment: frameAlignment(alignment)) {
-                inline(attributed, tail: tail)
-                    .font(.system(size: 15, weight: weight))
-                    .lineLimit(1)
-                    .accessibilityHidden(true)
-            }
+        let attributed = attributedInline(text, live: tail)
+        inline(attributed, tail: tail && isLast)
+            .font(.system(size: Self.tableFontSize, weight: row == 0 ? .medium : .regular))
+            .foregroundStyle(row == 0 ? Color.secondary : Color.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: width, alignment: frameAlignment(table.alignments[column]))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(String(attributed.characters))
-            .modifier(OptionalIdentifier(identifier: identifier))
+            .modifier(OptionalIdentifier(identifier: identifier.map { "\($0)-cell-\(row)-\(column)" }))
     }
 
     private func frameAlignment(_ alignment: MarkdownTableAlignment) -> Alignment {
@@ -310,23 +285,23 @@ struct MarkdownText: View {
         return widths
     }
 
-    /// Column width is the widest single-line cell, measured on the words
+    /// Column width is the widest single-line cell, before the cap that wraps it, measured on the words
     /// that are actually drawn. A code span is also measured in monospace,
     /// which is wider than the proportional font.
     private func measuredColumnWidths(_ table: MarkdownTable, live: Bool) -> [CGFloat] {
-        let headerFont = UIFont.systemFont(ofSize: 15, weight: .semibold)
-        let bodyFont = UIFont.systemFont(ofSize: 15, weight: .regular)
+        let headerFont = UIFont.systemFont(ofSize: Self.tableFontSize, weight: .medium)
+        let bodyFont = UIFont.systemFont(ofSize: Self.tableFontSize, weight: .regular)
         return table.headers.indices.map { index in
             var widest = textWidth(table.headers[index], font: headerFont, live: live)
             for row in table.rows where index < row.count {
                 widest = max(widest, textWidth(row[index], font: bodyFont, live: live))
             }
-            return max(widest + 8, 24)
+            return max(widest + caretWidth, 24)
         }
     }
 
     private var caretWidth: CGFloat {
-        textWidth("\u{2007}▍", font: UIFont.systemFont(ofSize: 15), live: false)
+        textWidth("\u{2007}▍", font: UIFont.systemFont(ofSize: Self.tableFontSize), live: false)
     }
 
     private func textWidth(_ text: String, font: UIFont, live: Bool) -> CGFloat {
@@ -393,5 +368,121 @@ struct MarkdownText: View {
     /// concatenated in costs nothing and keeps the callers branch-free.
     private func caretText(_ tail: Bool) -> Text {
         tail ? Text("\u{2007}▍").foregroundColor(Color.secondary) : Text("")
+    }
+}
+
+extension MarkdownTable: @retroactive Identifiable {
+    public var id: Int { hashValue }
+}
+
+/// A table in a bordered card. Cells wrap at a capped width; the first
+/// column stays put while the rest scroll sideways, and a footer offers the
+/// full-screen view when columns are out of sight.
+private struct TableCard<Cell: View>: View {
+    let widths: [CGFloat]
+    let rows: Int
+    let scrollIdentifier: String?
+    let expand: (() -> Void)?
+    var vertical = false
+    @ViewBuilder let cell: (_ row: Int, _ column: Int, _ width: CGFloat) -> Cell
+
+    @State private var scrollX: CGFloat = 0
+    @State private var visibleWidth: CGFloat = 0
+
+    private static var padding: CGFloat { 10 }
+
+    var body: some View {
+        let ends = widths.reduce(into: [CGFloat]()) { $0.append(($0.last ?? 0) + $1 + Self.padding * 2) }
+        let overflows = visibleWidth > 0 && (ends.last ?? 0) > visibleWidth + 1
+        let hidden = ends.filter { $0 > scrollX + visibleWidth + 1 }.count
+        VStack(spacing: 0) {
+            ScrollView(vertical ? [.horizontal, .vertical] : .horizontal, showsIndicators: vertical) {
+                grid
+            }
+            .defaultScrollAnchor(.topLeading)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.contentInsets.leading } action: { _, x in
+                scrollX = x
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { visibleWidth = $0 }
+            .background(alignment: .topLeading) {
+                if let scrollIdentifier {
+                    Color.white.opacity(0.001)
+                        .frame(width: 12, height: 12)
+                        .accessibilityIdentifier(scrollIdentifier)
+                }
+            }
+            if overflows, let expand {
+                Divider()
+                Button(action: expand) {
+                    HStack(spacing: 8) {
+                        if hidden > 0 {
+                            Text(hidden == 1 ? "Swipe for 1 more column" : "Swipe for \(hidden) more columns")
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Label("Expand", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .fontWeight(.medium)
+                    }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("table-expand")
+            }
+        }
+        .background(BubbleColor.theirs)
+        .clipShape(RoundedRectangle(cornerRadius: vertical ? 0 : 12))
+        .overlay {
+            if !vertical { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.10)) }
+        }
+    }
+
+    private var grid: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+            ForEach(0..<rows, id: \.self) { row in
+                if row > 0 { Divider() }
+                GridRow {
+                    ForEach(widths.indices, id: \.self) { column in
+                        cell(row, column, widths[column])
+                            .padding(.horizontal, Self.padding)
+                            .padding(.vertical, 8)
+                            .frame(maxHeight: .infinity, alignment: .topLeading)
+                            .background {
+                                ZStack {
+                                    BubbleColor.theirs
+                                    if row == 0 { Color.primary.opacity(0.07) }
+                                }
+                            }
+                            .offset(x: column == 0 ? max(0, scrollX) : 0)
+                            .zIndex(column == 0 ? 1 : 0)
+                    }
+                }
+            }
+        }
+        // Rows take their tallest cell's height; the cells' maxHeight only fills that row, so the first column's
+        // backing covers what scrolls under it.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct ExpandedTable<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(BubbleColor.theirs)
+                .navigationTitle("Table")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
     }
 }

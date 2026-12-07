@@ -297,6 +297,8 @@ public struct Message: Codable, Hashable, Identifiable, Sendable {
     /// when it held the message, echoed back on the line that finally landed.
     /// Clients match it against their held-send rows to retire them.
     public var queueId: String?
+    /// The id the phone sent this line with: retires its unsent bubble.
+    public var sendId: String?
     public var steered: Bool?
     /// Rooms: which member said this.
     public var from: Sender?

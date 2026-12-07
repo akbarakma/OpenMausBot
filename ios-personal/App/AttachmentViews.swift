@@ -1,6 +1,7 @@
 import CompanionCore
 import ImageIO
 import QuickLook
+import Photos
 import SwiftUI
 import UIKit
 
@@ -368,9 +369,8 @@ struct TranscriptAttachmentView: View {
                 cacheResult: true
             )
             try Task.checkCancellation()
-            guard downloaded.data.count <= AttachmentPolicy.maximumImageBytes,
-                  AttachmentPolicy.normalizedMIME(downloaded.contentType).hasPrefix("image/")
-            else {
+            // Decoding downsamples to the thumbnail size, so a large photo is shrunk rather than refused.
+            guard AttachmentPolicy.normalizedMIME(downloaded.contentType).hasPrefix("image/") else {
                 errorMessage = Text("This image couldn't be previewed.")
                 return
             }
@@ -544,10 +544,32 @@ struct FilePreviewItem: Identifiable {
     }
 }
 
+/// Writes a photo straight into the library, asking once for add-only access.
+enum PhotoSaver {
+    /// Nil when saved, else the reason it was not.
+    static func save(_ data: Data) async -> String? {
+        let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard access == .authorized || access == .limited else {
+            return String(localized: "Allow MausBot to add photos in Settings, Privacy, Photos.")
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+}
+
 struct FilePreviewView: View {
     let item: FilePreviewItem
     let close: () -> Void
     @State private var linkError: LocalizedStringKey?
+    @State private var saveState: SaveState = .idle
+
+    private enum SaveState: Equatable { case idle, saving, saved, failed(String) }
 
     var body: some View {
         NavigationStack {
@@ -581,6 +603,19 @@ struct FilePreviewView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done", action: close)
                 }
+                if item.contentType.lowercased().hasPrefix("image/") {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            saveState = .saving
+                            Task { saveState = await PhotoSaver.save(item.data).map(SaveState.failed) ?? .saved }
+                        } label: {
+                            Image(systemName: saveState == .saved ? "checkmark" : "square.and.arrow.down")
+                        }
+                        .disabled(saveState == .saving || saveState == .saved)
+                        .accessibilityLabel(saveState == .saved ? "Saved to Photos" : "Save to Photos")
+                        .accessibilityIdentifier("save-to-photos")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: item.url) {
                         Image(systemName: "square.and.arrow.up")
@@ -590,6 +625,14 @@ struct FilePreviewView: View {
             }
         }
         .onDisappear { item.cleanUp() }
+        .alert("Couldn't save the photo", isPresented: Binding(
+            get: { if case .failed = saveState { true } else { false } },
+            set: { if !$0 { saveState = .idle } }
+        )) {
+            Button("OK", role: .cancel) { saveState = .idle }
+        } message: {
+            if case let .failed(reason) = saveState { Text(verbatim: reason) }
+        }
         .alert("Couldn't open link", isPresented: Binding(
             get: { linkError != nil },
             set: { if !$0 { linkError = nil } }

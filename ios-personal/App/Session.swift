@@ -9,6 +9,7 @@
 // server is asked what was missed rather than being asked for everything.
 import Combine
 import Foundation
+import Network
 import OSLog
 import SwiftUI
 import CompanionCore
@@ -172,10 +173,24 @@ final class Session: ObservableObject {
         return cache
     }()
     private var attachmentCacheGeneration = 0
-    /// An ambiguous network failure may happen after the server accepted a
-    /// message. Reusing this id for the exact same retained draft makes Retry
-    /// idempotent instead of sending the attachment twice.
-    private var attachmentSendIDs: [AttachmentDraftKey: String] = [:]
+    @Published private(set) var outbox: [OutboxEntry] = []
+    /// Bumped on each refusal, so the chat on screen takes its words back.
+    @Published private(set) var outboxRefusals = 0
+    private let outboxStore = OutboxStore(
+        root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("outbox", isDirectory: true)
+    )
+    private var outboxLoops: [String: Task<Void, Never>] = [:]
+    private var outboxSleepers: [String: Task<Void, Never>] = [:]
+    private var outboxInFlight: Set<String> = []
+    private var outboxAttempts: [String: Int] = [:]
+    private let mediaCache = MediaDiskCache(
+        root: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("chat-media", isDirectory: true),
+        capacity: 200 * 1_024 * 1_024
+    )
+    private let pathMonitor = NWPathMonitor()
+    private var networkKey: String?
     /// A saved connection exists, but its token could not be read yet. Keeps
     /// "the keychain is locked" from being mistaken for "not paired".
     private var restorePending = false
@@ -189,18 +204,13 @@ final class Session: ObservableObject {
         client?.connection.activeEndpoint?.protectsCredentials == true
     }
 
-    private struct AttachmentDraftKey: Hashable {
-        let destination: MessageDestination
-        let text: String
-        let attachmentIDs: [UUID]
-        let replyToId: String?
-    }
-
     private var registry = CompanionConnectionRegistry()
     // MARK: - Pairing
 
     init() {
         Self.removeStaleFilePreviews()
+        loadOutbox()
+        watchNetwork()
         _ = NotificationCoordinator.shared
         NotificationCoordinator.shared.responseHandler = { [weak self] target in
             Task { @MainActor in await self?.openNotification(target) }
@@ -817,7 +827,6 @@ final class Session: ObservableObject {
         state = CompanionState()
         resetAvatarCache()
         resetAttachmentCache()
-        attachmentSendIDs.removeAll()
         NotificationCoordinator.shared.setBadge(0)
         status = .unpaired
     }
@@ -852,7 +861,6 @@ final class Session: ObservableObject {
         state = CompanionState()
         resetAvatarCache()
         resetAttachmentCache()
-        attachmentSendIDs.removeAll()
         NotificationCoordinator.shared.setBadge(0)
     }
 
@@ -881,6 +889,7 @@ final class Session: ObservableObject {
         }
         // back before the grace period ran out: keep the stream, drop the task
         endLinger()
+        flushOutbox()
         guard client != nil, streamTask == nil else { return }
         reconnectDelay = 0
         streamGeneration += 1
@@ -1027,6 +1036,7 @@ final class Session: ObservableObject {
                             state.resetCursor(cursor)
                         }
                         status = .live
+                        flushOutbox()
                         // Remember what actually carried the stream for
                         // display and legacy ordering. Typed routes retain
                         // their explicit security priority next launch.
@@ -1244,135 +1254,246 @@ final class Session: ObservableObject {
     // the source of truth, and a phone that draws its own version of events
     // is a phone that disagrees with the laptop.
 
-    func send(_ text: String, to chat: Chat) async {
-        let runtime = runtimeGeneration
-        let connectionID = client?.connection.id
-        var receipt: SendReceipt?
-        await perform {
-            switch chat {
-            case let .bot(bot): receipt = try await $0.send(text: text, toBot: bot.id, threadId: bot.threadId)
-            case let .room(room): receipt = try await $0.send(text: text, toRoom: room.id)
-            }
-        }
-        // The receipt describes a queue on the computer this request went
-        // to. A machine switched mid-flight has already reset state for the
-        // computer now on screen, and that row must not land in it.
-        guard runtimeGeneration == runtime, client?.connection.id == connectionID else { return }
-        rememberQueuedSend(from: receipt, text: text)
+    // MARK: - Outbox
+    //
+    // The one exception to the rule above: your own unsent words. The
+    // composer clears on tap and the message waits here, on disk, until the
+    // computer accepts it. Retries carry the same send id, and the server
+    // keeps one message per send id, so a retry never posts twice.
+
+    struct OutboxEntry: Identifiable, Equatable {
+        let item: OutboxItem
+        /// The computer accepted it; the bubble stays until the real line
+        /// arrives on the stream.
+        var acceptedAt: Date?
+        /// The newest user line in the thread when it was accepted: a newer
+        /// one means the real line has landed, even without a send id.
+        var lastUserIdAtAccept: String?
+        /// The computer refused it: the composer takes it back.
+        var refusal: String?
+        var id: String { item.id }
     }
 
-    /// Send a composer draft with app-owned attachments. The destination
-    /// includes the exact active thread at tap time, so neither a desktop task
-    /// switch nor an upload delay can move the message elsewhere. Callers only
-    /// clear their draft when this returns true.
-    func send(
+    /// What "Cancel and edit" or a refusal hands back to the composer.
+    struct ReturnedSend {
+        let text: String
+        let reply: ComposerReply?
+        let attachments: [PendingMessageAttachment]
+        let refusal: String?
+    }
+
+    func enqueue(
         text: String,
         attachments: [PendingMessageAttachment],
         to chat: Chat,
-        replyToId: String? = nil
-    ) async -> Bool {
+        reply: ComposerReply?
+    ) -> Bool {
         guard let client else {
             actionError = "This computer is offline."
             return false
         }
-        let connectionID = client.connection.id
-        let runtime = runtimeGeneration
-        actionError = nil
         do {
             try AttachmentPolicy.validate(attachments)
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty || !attachments.isEmpty else {
-                actionError = "Write a message or attach a file first."
-                return false
-            }
-
-            if attachments.contains(where: { $0.kind == .image }) {
-                let capable: Set<String>
-                do {
-                    capable = try await client.imageCapableInstanceIDs()
-                } catch APIError.status(code: 404, message: _) {
-                    actionError = "Update OpenMausBot on this computer before sending images."
-                    return false
-                }
-                guard imageSupported(by: chat, capableInstances: capable) else {
-                    actionError = imageCompatibilityMessage(for: chat)
-                    return false
-                }
-            }
-
-            let destination = chat.destination
-            let draftKey = AttachmentDraftKey(
-                destination: destination,
-                text: text,
-                attachmentIDs: attachments.map(\.id),
-                replyToId: replyToId
-            )
-            if attachmentSendIDs.count >= 20, attachmentSendIDs[draftKey] == nil {
-                attachmentSendIDs.removeAll(keepingCapacity: true)
-            }
-            let sendID = attachmentSendIDs[draftKey] ?? UUID().uuidString
-            attachmentSendIDs[draftKey] = sendID
-
-            var uploaded: [SharedAttachmentReference] = []
-            uploaded.reserveCapacity(attachments.count)
-            for attachment in attachments {
-                try Task.checkCancellation()
-                let mime = AttachmentPolicy.normalizedMIME(attachment.mime)
-                switch attachment.kind {
-                case .image:
-                    let path = try await client.uploadImage(
-                        data: attachment.data,
-                        mime: mime,
-                        uploadId: attachment.id.uuidString
-                    )
-                    uploaded.append(SharedAttachmentReference(
-                        path: path,
-                        kind: .image,
-                        displayName: attachment.name
-                    ))
-                case .file:
-                    let file = try await client.uploadFile(
-                        data: attachment.data,
-                        name: attachment.name,
-                        mime: mime,
-                        uploadId: attachment.id.uuidString
-                    )
-                    uploaded.append(SharedAttachmentReference(
-                        path: file.path,
-                        kind: .file,
-                        displayName: file.name
-                    ))
-                }
-            }
-
-            let message = SharedMessageComposer.compose(
-                instruction: text,
-                text: [],
-                urls: [],
-                attachments: uploaded
-            )
-            let receipt = try await client.send(text: message, to: destination, sendId: sendID, replyToId: replyToId)
-            // The send succeeded on the computer it was addressed to, so the
-            // draft clears either way. Its queue row belongs to that computer,
-            // and must not be drawn on one selected mid-upload.
-            if runtimeGeneration == runtime, self.client?.connection.id == connectionID {
-                rememberQueuedSend(from: receipt, text: trimmed.isEmpty ? message : trimmed)
-                attachmentSendIDs.removeValue(forKey: draftKey)
-                actionError = nil
-            }
-            return true
-        } catch is CancellationError {
-            return false
-        } catch let error as APIError where error.isUnauthorized {
-            guard runtimeGeneration == runtime else { return false }
-            status = .unauthorized
-            actionError = error.localizedDescription
-            return false
         } catch {
-            guard runtimeGeneration == runtime else { return false }
             actionError = error.localizedDescription
             return false
         }
+        let item = OutboxItem(
+            connectionId: client.connection.id,
+            destination: chat.destination,
+            text: text,
+            reply: reply,
+            attachments: attachments.map {
+                .init(id: $0.id, name: $0.name, mime: $0.mime, isImage: $0.kind == .image)
+            }
+        )
+        do {
+            try outboxStore.save(item, attachments: attachments)
+        } catch {
+            outboxStore.remove(item.id)
+            actionError = "Couldn't save this message on the phone: \(error.localizedDescription)"
+            return false
+        }
+        outbox.append(OutboxEntry(item: item))
+        runOutbox(thread: item.threadId)
+        return true
+    }
+
+    /// The unsent bubbles for one thread, oldest first.
+    func unsent(inThread threadId: String, messages: [Message]) -> [OutboxEntry] {
+        let entries = outbox.filter { $0.item.threadId == threadId && $0.refusal == nil }
+        guard !entries.isEmpty else { return [] }
+        let landed = Set(messages.compactMap(\.sendId))
+        let lastUser = messages.last { $0.role == .user }?.id
+        return entries.filter { entry in
+            if landed.contains(entry.id) { return false }
+            if entry.acceptedAt != nil, lastUser != entry.lastUserIdAtAccept { return false }
+            return true
+        }
+    }
+
+    func isSending(_ id: String) -> Bool { outboxInFlight.contains(id) }
+
+    /// "Cancel and edit": only while no request for it is on the way, so
+    /// words that may already have reached the computer are never handed back.
+    func takeBack(_ id: String) -> ReturnedSend? {
+        guard !outboxInFlight.contains(id),
+              let entry = outbox.first(where: { $0.id == id && $0.acceptedAt == nil }) else { return nil }
+        return handBack(entry)
+    }
+
+    /// Refused sends for this thread, removed from the outbox as they are taken.
+    func takeRefused(inThread threadId: String) -> [ReturnedSend] {
+        outbox.filter { $0.item.threadId == threadId && $0.refusal != nil }.compactMap(handBack)
+    }
+
+    private func handBack(_ entry: OutboxEntry) -> ReturnedSend? {
+        let files = outboxStore.attachments(of: entry.item) ?? []
+        outboxStore.remove(entry.id)
+        outbox.removeAll { $0.id == entry.id }
+        outboxAttempts[entry.id] = nil
+        return ReturnedSend(text: entry.item.text, reply: entry.item.reply, attachments: files, refusal: entry.refusal)
+    }
+
+    /// Send what is waiting now instead of after its backoff: the app came
+    /// back, the network changed, or the stream reconnected.
+    func flushOutbox() {
+        for sleeper in outboxSleepers.values { sleeper.cancel() }
+        for thread in Set(outbox.filter { $0.acceptedAt == nil && $0.refusal == nil }.map(\.item.threadId)) {
+            runOutbox(thread: thread)
+        }
+    }
+
+    /// A phone moving between Wi-Fi and cellular leaves the old stream and
+    /// pooled connections dead without an error; start over at once instead
+    /// of waiting out a timeout.
+    private func watchNetwork() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let key = "\(path.status)|\(path.usesInterfaceType(.wifi))|\(path.usesInterfaceType(.cellular))"
+            let usable = path.status == .satisfied
+            Task { @MainActor in self?.networkChanged(key, usable: usable) }
+        }
+        pathMonitor.start(queue: .main)
+    }
+
+    private func networkChanged(_ key: String, usable: Bool) {
+        defer { networkKey = key }
+        guard let previous = networkKey, previous != key, usable else { return }
+        log.info("network changed: \(key, privacy: .public)")
+        restartStream()
+        flushOutbox()
+    }
+
+    private func loadOutbox() {
+        outbox = outboxStore.load().map { OutboxEntry(item: $0) }
+    }
+
+    /// One delivery loop per thread, so its messages arrive in order.
+    private func runOutbox(thread: String) {
+        guard outboxLoops[thread] == nil else { return }
+        outboxLoops[thread] = Task { [weak self] in
+            await self?.deliverOutbox(thread: thread)
+            self?.outboxLoops[thread] = nil
+        }
+    }
+
+    private func deliverOutbox(thread: String) async {
+        while let entry = outbox.first(where: { $0.item.threadId == thread && $0.acceptedAt == nil && $0.refusal == nil }) {
+            // Another computer's message waits until that computer is chosen again.
+            guard let client, client.connection.id == entry.item.connectionId, status != .unauthorized else { return }
+            outboxInFlight.insert(entry.id)
+            let result: Result<SendReceipt, Error>
+            do {
+                result = .success(try await deliver(entry.item, using: client))
+            } catch {
+                result = .failure(error)
+            }
+            outboxInFlight.remove(entry.id)
+            switch result {
+            case let .success(receipt):
+                accept(entry.item, receipt: receipt)
+            case let .failure(error):
+                if error is CancellationError { return }
+                switch OutboxPolicy.failure(for: error) {
+                case .retry:
+                    let attempt = (outboxAttempts[entry.id] ?? 0) + 1
+                    outboxAttempts[entry.id] = attempt
+                    log.notice("send \(entry.id, privacy: .public) failed, retry \(attempt): \(error.localizedDescription, privacy: .public)")
+                    let sleeper = Task { _ = try? await Task.sleep(for: .seconds(OutboxPolicy.delay(attempt: attempt))) }
+                    outboxSleepers[thread] = sleeper
+                    await sleeper.value
+                    outboxSleepers[thread] = nil
+                case .unauthorized:
+                    status = .unauthorized
+                    return
+                case let .reject(reason):
+                    refuse(entry.id, reason: reason)
+                }
+            }
+        }
+    }
+
+    private func deliver(_ item: OutboxItem, using client: CompanionClient) async throws -> SendReceipt {
+        guard let attachments = outboxStore.attachments(of: item) else {
+            throw APIError.status(code: 400, message: "This message's files are no longer on the phone.")
+        }
+        if attachments.contains(where: { $0.kind == .image }), let chat = state.chat(forThread: item.threadId) {
+            let capable: Set<String>
+            do {
+                capable = try await client.imageCapableInstanceIDs()
+            } catch APIError.status(code: 404, message: _) {
+                throw APIError.status(code: 400, message: "Update OpenMausBot on this computer before sending images.")
+            }
+            guard imageSupported(by: chat, capableInstances: capable) else {
+                throw APIError.status(code: 400, message: imageCompatibilityMessage(for: chat))
+            }
+        }
+        var uploaded: [SharedAttachmentReference] = []
+        for attachment in attachments {
+            let mime = AttachmentPolicy.normalizedMIME(attachment.mime)
+            switch attachment.kind {
+            case .image:
+                let path = try await client.uploadImage(data: attachment.data, mime: mime, uploadId: attachment.id.uuidString)
+                uploaded.append(SharedAttachmentReference(path: path, kind: .image, displayName: attachment.name))
+            case .file:
+                let file = try await client.uploadFile(
+                    data: attachment.data, name: attachment.name, mime: mime, uploadId: attachment.id.uuidString
+                )
+                uploaded.append(SharedAttachmentReference(path: file.path, kind: .file, displayName: file.name))
+            }
+        }
+        let message = uploaded.isEmpty
+            ? item.text
+            : SharedMessageComposer.compose(instruction: item.text, text: [], urls: [], attachments: uploaded)
+        return try await client.send(
+            text: message, to: item.destination.message, sendId: item.id, replyToId: item.reply?.messageId
+        )
+    }
+
+    private func accept(_ item: OutboxItem, receipt: SendReceipt) {
+        outboxStore.remove(item.id)
+        outboxAttempts[item.id] = nil
+        if receipt.queued == true {
+            // The held-send row takes over from the bubble.
+            outbox.removeAll { $0.id == item.id }
+            rememberQueuedSend(from: receipt, text: item.text.isEmpty ? String(localized: "Attachment") : item.text)
+            return
+        }
+        guard let index = outbox.firstIndex(where: { $0.id == item.id }) else { return }
+        outbox[index].acceptedAt = Date()
+        outbox[index].lastUserIdAtAccept = state.transcript(forThread: item.threadId).last { $0.role == .user }?.id
+        // shortcut: a line the stream never echoes (an answer folded into a card) would keep its bubble forever.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            self?.outbox.removeAll { $0.id == item.id }
+        }
+    }
+
+    private func refuse(_ id: String, reason: String) {
+        guard let index = outbox.firstIndex(where: { $0.id == id }) else { return }
+        outbox[index].refusal = reason
+        outboxAttempts[id] = nil
+        outboxRefusals &+= 1
     }
 
     /// The harness's answer to a send, when it held the message instead of
@@ -1472,15 +1593,21 @@ final class Session: ObservableObject {
             return cached.value
         }
         let generation = attachmentCacheGeneration
+        let diskKey = "\(client.connection.id)|file|\(cacheKey)"
+        let disk = mediaCache
         do {
-            // Keep this structured. When the row scrolls away SwiftUI cancels
-            // its task, which now propagates directly into URLSession instead
-            // of leaving a shared unstructured download running.
-            let download = try await client.downloadFile(
-                threadId: threadId,
-                messageId: messageId,
-                path: path
-            )
+            let download: DownloadedFile
+            if let stored = await Task.detached(operation: { disk.file(for: diskKey) }).value {
+                download = stored
+            } else {
+                // Keep this structured. When the row scrolls away SwiftUI cancels
+                // its task, which now propagates directly into URLSession instead
+                // of leaving a shared unstructured download running.
+                download = try await withRetries {
+                    try await client.downloadFile(threadId: threadId, messageId: messageId, path: path)
+                }
+                Task.detached { disk.store(download, for: diskKey) }
+            }
             try Task.checkCancellation()
             guard generation == attachmentCacheGeneration else { throw CancellationError() }
             if cacheResult {
@@ -1939,7 +2066,30 @@ final class Session: ObservableObject {
     }
 
     func image(threadId: String, messageId: String) async -> Data? {
-        try? await client?.image(threadId: threadId, messageId: messageId)
+        guard let client else { return nil }
+        let key = "\(client.connection.id)|screen|\(threadId)|\(messageId)"
+        let cache = mediaCache
+        if let cached = await Task.detached(operation: { cache.file(for: key) }).value { return cached.data }
+        guard let data = try? await withRetries({ try await client.image(threadId: threadId, messageId: messageId) })
+        else { return nil }
+        let file = DownloadedFile(data: data, filename: "\(messageId).png", contentType: "image/png")
+        Task.detached { cache.store(file, for: key) }
+        return data
+    }
+
+    /// Up to three more tries after a network failure, 1, 2 and 4 seconds apart.
+    private func withRetries<T>(_ body: () async throws -> T) async throws -> T {
+        var attempt = 0
+        while true {
+            do {
+                return try await body()
+            } catch {
+                attempt += 1
+                guard attempt <= 3, !Task.isCancelled, !(error is CancellationError),
+                      OutboxPolicy.failure(for: error) == .retry else { throw error }
+                try await Task.sleep(for: .seconds(OutboxPolicy.delay(attempt: attempt)))
+            }
+        }
     }
 
     func search(_ query: String) async -> [SearchHit] {

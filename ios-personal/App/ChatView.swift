@@ -198,7 +198,7 @@ struct ChatView: View {
         let rows: [TranscriptRow]
         let versions: [String?: [Message]]
         /// At Hidden, what a working bot has said so far in this turn: left
-        /// out of the transcript and shown as one grey status line instead.
+        /// out of the transcript while it works.
         let live: LiveNarration
         let hasPendingApproval: Bool
     }
@@ -273,16 +273,6 @@ struct ChatView: View {
         return current.showsTyping(messages: snapshot.messages, hiddenIds: snapshot.live.hiddenIds, streaming: streaming)
     }
 
-    /// The status line's words: the reply as it streams, else the newest
-    /// in-between message. Nil unless Hidden and the bot is working.
-    private func liveStatusLine(_ snapshot: TranscriptSnapshot) -> String? {
-        guard current.busy, detail == .hidden else { return nil }
-        if let streaming = session.state.streaming[threadId], !streaming.isEmpty {
-            return String(streaming.suffix(240))
-        }
-        return snapshot.live.latest
-    }
-
     /// The composer's chip row, as edited in Settings.
     private var storedChips: [ActionChipItem] { StoredChips.chips(quickReplies) }
 
@@ -354,7 +344,10 @@ struct ChatView: View {
             reloadIfPageDropped(loaded)
         }
         .onValueChange(of: current.unread) { unread in markReadIfNeeded(unread) }
-        .onValueChangePair(of: threadId) { previous, next in switchThread(from: previous, to: next) }
+        .onValueChangePair(of: threadId) { previous, next in
+            switchThread(from: previous, to: next)
+            takeRefusedSends()
+        }
         .onValueChange(of: session.connection?.id) { _ in
             steering = false
             cancelThreadOpen()
@@ -375,7 +368,11 @@ struct ChatView: View {
             typingAnnounced = false
         }
         .task(id: steering) { await expireSteering() }
-        .onAppear { restoreDraft(threadId) }
+        .onAppear {
+            restoreDraft(threadId)
+            takeRefusedSends()
+        }
+        .onValueChange(of: session.outboxRefusals) { _ in takeRefusedSends() }
         .onDisappear {
             draftSave?.cancel()
             persistDraft(threadId)
@@ -587,6 +584,7 @@ struct ChatView: View {
                 .id(row.id)
             }
 
+            unsentTail(snapshot)
             liveTail(snapshot)
             Color.clear.frame(height: composerHeight)
             // The last thing in the scroll view, with no padding under it. A
@@ -756,12 +754,22 @@ struct ChatView: View {
         }
     }
 
+    /// Your messages the computer has not taken yet, after the settled ones.
+    @ViewBuilder private func unsentTail(_ snapshot: TranscriptSnapshot) -> some View {
+        ForEach(session.unsent(inThread: threadId, messages: snapshot.messages)) { entry in
+            UnsentBubble(entry: entry, sending: session.isSending(entry.id)) {
+                if let returned = session.takeBack(entry.id) { restoreReturned(returned) }
+            }
+            .id("unsent-\(entry.id)")
+        }
+    }
+
     /// The reply as it is typed. It sits after the last settled message and
     /// disappears the moment the real one arrives — the store clears it on
     /// the same frame that appends the message, so there is never a beat
     /// where both are on screen.
-    /// At Hidden the words go to the status line above the composer; the
-    /// transcript keeps the typing bubble, which says the bot is still on it.
+    /// At Hidden the words stay hidden; the typing bubble says the bot is
+    /// still on it.
     @ViewBuilder private func liveTail(_ snapshot: TranscriptSnapshot) -> some View {
         if current.busy, detail != .hidden, let live = session.state.streaming[threadId], !live.isEmpty {
             StreamingBubble(text: live, reasoning: nil, color: current.color)
@@ -1526,12 +1534,11 @@ struct ChatView: View {
         let chatAtSend = current
         // Only the typed line answers; a chip or a command is its own ask.
         let question = explicitText == nil ? composerQuestion : nil
-        let replyAtSend = replyingTo.flatMap { $0.threadId == chatAtSend.threadId ? $0.reply.messageId : nil }
+        let replyAtSend = replyingTo.flatMap { $0.threadId == chatAtSend.threadId ? $0.reply : nil }
         guard !text.isEmpty || !outgoingAttachments.isEmpty,
               !preparingAttachments,
               !sendingMessage
         else { return }
-        sendingMessage = true
         attachmentError = nil
         showCommandHUD = false
         showingPlus = false
@@ -1539,28 +1546,30 @@ struct ChatView: View {
         // the reader had scrolled back: the message lands there.
         reading.readerDetached = false
         sendJumps &+= 1
+        guard let question, !text.isEmpty else {
+            guard session.enqueue(text: text, attachments: outgoingAttachments, to: chatAtSend, reply: replyAtSend) else {
+                attachmentError = session.actionError ?? "Couldn't send this message. Try again."
+                session.actionError = nil
+                return
+            }
+            clearSent(draftAtSend: draftAtSend, attachments: outgoingAttachments, reply: replyAtSend)
+            return
+        }
+        // An answer to an open question waits for the card's reply before it clears.
+        sendingMessage = true
         Task {
             let sent: Bool
-            if let question, !text.isEmpty {
-                switch await session.answer(chat: chatAtSend, card: question.card, inWords: question.answer(text)) {
-                case .answered:
-                    sent = true
-                case .gone:
-                    // The question closed before the line reached it: say
-                    // it as an ordinary message rather than lose it.
-                    sent = await session.send(text: text, attachments: [], to: chatAtSend, replyToId: replyAtSend)
-                case let .failed(failure):
-                    // Keep the words in the field, with the reason under it.
-                    session.actionError = failure
-                    sent = false
-                }
-            } else {
-                sent = await session.send(
-                    text: text,
-                    attachments: outgoingAttachments,
-                    to: chatAtSend,
-                    replyToId: replyAtSend
-                )
+            switch await session.answer(chat: chatAtSend, card: question.card, inWords: question.answer(text)) {
+            case .answered:
+                sent = true
+            case .gone:
+                // The question closed before the line reached it: say
+                // it as an ordinary message rather than lose it.
+                sent = session.enqueue(text: text, attachments: [], to: chatAtSend, reply: replyAtSend)
+            case let .failed(failure):
+                // Keep the words in the field, with the reason under it.
+                session.actionError = failure
+                sent = false
             }
             sendingMessage = false
             guard sent else {
@@ -1572,32 +1581,48 @@ struct ChatView: View {
             }
             if threadId != chatAtSend.threadId {
                 if threadDrafts[chatAtSend.threadId]?.text == draftAtSend { threadDrafts[chatAtSend.threadId]?.text = "" }
-                if threadDrafts[chatAtSend.threadId]?.attachments.map(\.id) == outgoingAttachments.map(\.id) {
-                    threadDrafts[chatAtSend.threadId]?.attachments = []
-                }
-                if threadDrafts[chatAtSend.threadId]?.reply?.messageId == replyAtSend {
+                if threadDrafts[chatAtSend.threadId]?.reply?.messageId == replyAtSend?.messageId {
                     threadDrafts[chatAtSend.threadId]?.reply = nil
                 }
                 persistDraft(chatAtSend.threadId)
                 return
             }
-            // HUD commands expand `/diff` into a longer prompt. Compare with
-            // what was actually in the field at tap time, not the expanded
-            // text, so the command clears without erasing a newer edit.
-            if draft == draftAtSend {
-                draft = ""
-            }
-            if let replyAtSend, replyingTo?.reply.messageId == replyAtSend {
-                replyingTo = nil
-            }
-            if attachments.map(\.id) == outgoingAttachments.map(\.id) {
-                attachments = []
-            }
-            draftSave?.cancel()
-            persistDraft(chatAtSend.threadId)
-            SoundEffects.playSent()
-            Haptics.impact(.medium)
+            clearSent(draftAtSend: draftAtSend, attachments: [], reply: replyAtSend)
         }
+    }
+
+    /// HUD commands expand `/diff` into a longer prompt. Compare with what
+    /// was in the field at tap time, not the expanded text, so the command
+    /// clears without erasing a newer edit.
+    private func clearSent(draftAtSend: String, attachments sent: [PendingMessageAttachment], reply: ComposerReply?) {
+        if draft == draftAtSend { draft = "" }
+        if let reply, replyingTo?.reply.messageId == reply.messageId { replyingTo = nil }
+        if attachments.map(\.id) == sent.map(\.id) { attachments = [] }
+        draftSave?.cancel()
+        persistDraft(threadId)
+        SoundEffects.playSent()
+        Haptics.impact(.medium)
+    }
+
+    /// Words the outbox handed back, by "Cancel and edit" or a refusal: they
+    /// lead the composer and anything typed since stays below them.
+    private func restoreReturned(_ returned: Session.ReturnedSend) {
+        if !returned.text.isEmpty {
+            draft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? returned.text : "\(returned.text)\n\n\(draft)"
+        }
+        let room = AttachmentPolicy.maximumItems - attachments.count
+        attachments.append(contentsOf: returned.attachments.prefix(max(room, 0)))
+        if replyingTo == nil, let reply = returned.reply {
+            replyingTo = ActiveReply(threadId: threadId, reply: reply)
+        }
+        if let refusal = returned.refusal { attachmentError = refusal }
+        composerFocused = returned.refusal == nil
+        persistDraft(threadId)
+    }
+
+    private func takeRefusedSends() {
+        for returned in session.takeRefused(inThread: threadId) { restoreReturned(returned) }
     }
 
     private func importPhotos(_ items: [PhotosPickerItem]) async {
@@ -1873,10 +1898,6 @@ struct ChatView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            if let line = liveStatusLine(snapshot)?.trimmingCharacters(in: .whitespacesAndNewlines), !line.isEmpty {
-                LiveStatusLine(text: line, step: snapshot.live.latest)
-                    .transition(.opacity)
-            }
             if !heldSends.isEmpty {
                 QueuedSendList(
                     sends: heldSends, steer: steerQueued(pendingApproval: snapshot.hasPendingApproval),
@@ -3696,6 +3717,9 @@ struct ScreenShot: View {
     @State private var image: UIImage?
     /// The pixel width `image` was decoded for.
     @State private var decodedWidth = 0
+    @State private var failed = false
+    @State private var attempt = 0
+    @State private var saveFailure: String?
 
     private var pixelWidth: Int { Int((width * displayScale).rounded(.up)) }
 
@@ -3706,6 +3730,30 @@ struct ScreenShot: View {
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .contextMenu {
+                        Button {
+                            Task { saveFailure = await save() }
+                        } label: {
+                            Label("Save to Photos", systemImage: "square.and.arrow.down")
+                        }
+                    }
+            } else if failed {
+                Button {
+                    failed = false
+                    attempt += 1
+                } label: {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.secondary.opacity(0.13))
+                        .frame(height: 160)
+                        .overlay {
+                            Label("Couldn't load. Tap to retry", systemImage: "arrow.clockwise")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("screenshot-retry")
             } else {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Color.secondary.opacity(0.13))
@@ -3715,7 +3763,26 @@ struct ScreenShot: View {
         }
         // Size only, so this fires on a rotation and not on every scroll.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: "\(message.id)|\(pixelWidth)") { await load(pixelWidth: pixelWidth) }
+        .task(id: "\(message.id)|\(pixelWidth)|\(attempt)") { await load(pixelWidth: pixelWidth) }
+        .alert("Couldn't save the photo", isPresented: Binding(
+            get: { saveFailure != nil }, set: { if !$0 { saveFailure = nil } }
+        )) {
+            Button("OK", role: .cancel) { saveFailure = nil }
+        } message: {
+            Text(verbatim: saveFailure ?? "")
+        }
+    }
+
+    private func bytes() async -> Data? {
+        if let inline = message.png { return await ScreenShotImages.data(fromBase64: inline) }
+        return message.hasImage == true ? await actions.screenshot(messageId: message.id) : nil
+    }
+
+    private func save() async -> String? {
+        guard let data = await bytes() else { return String(localized: "The photo couldn't be downloaded.") }
+        let saved = await PhotoSaver.save(data)
+        if saved == nil { Haptics.impact(.light) }
+        return saved
     }
 
     private func load(pixelWidth: Int) async {
@@ -3725,14 +3792,12 @@ struct ScreenShot: View {
             decodedWidth = pixelWidth
             return
         }
-        var data: Data?
-        if let inline = message.png {
-            data = await ScreenShotImages.data(fromBase64: inline)
+        let data = await bytes()
+        guard !Task.isCancelled else { return }
+        guard let data else {
+            failed = true
+            return
         }
-        if data == nil, message.hasImage == true {
-            data = await actions.screenshot(messageId: message.id)
-        }
-        guard let data, !Task.isCancelled else { return }
         let decoded = await ScreenShotImages.decode(data, messageId: message.id, pixelWidth: pixelWidth)
         guard let decoded, !Task.isCancelled else { return }
         image = decoded
@@ -3795,30 +3860,65 @@ struct StreamingBubble: View {
     }
 }
 
-/// What a working bot is saying, at Hidden: one grey line above the composer,
-/// replaced by each new message, instead of a bubble per message.
-private struct LiveStatusLine: View {
-    let text: String
-    /// The in-between message the line is showing. The line animates when
-    /// a new one lands, not on every batch of a streaming reply (20 a
-    /// second, each starting an animation over the last).
-    let step: String?
+/// Your message on its way: drawn like a sent bubble, with a clock until the
+/// computer takes it.
+private struct UnsentBubble: View {
+    let entry: Session.OutboxEntry
+    let sending: Bool
+    let cancelAndEdit: () -> Void
+    @Environment(\.myBubble) private var myBubble
 
     var body: some View {
-        // No spinner of its own: the typing bubble in the transcript says
-        // the bot is working, and this line says what at.
-        HStack(spacing: 8) {
-            Text(verbatim: text.replacingOccurrences(of: "\n", with: " "))
-                .font(.system(size: 13))
-                .foregroundStyle(Color.secondary)
-                .lineLimit(1)
-                .truncationMode(.head)
-            Spacer(minLength: 0)
+        HStack(alignment: .bottom, spacing: 0) {
+            Spacer(minLength: 56)
+            VStack(alignment: .trailing, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if !entry.item.attachments.isEmpty {
+                        Label(
+                            entry.item.attachments.count == 1
+                                ? String(localized: "1 attachment")
+                                : String(localized: "\(entry.item.attachments.count) attachments"),
+                            systemImage: "paperclip"
+                        )
+                        .font(.system(size: 15, weight: .medium))
+                    }
+                    if !entry.item.text.isEmpty {
+                        Text(verbatim: entry.item.text)
+                            .font(.system(size: ChatText.size))
+                            .lineSpacing(ChatText.lineSpacing)
+                    }
+                }
+                .foregroundStyle(myBubble.ink)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(SpeechBubble(tail: .trailing).fill(myBubble.fill))
+                .padding(.bottom, SpeechBubble.tailDrop())
+                .opacity(entry.acceptedAt == nil ? 0.8 : 1)
+                .contextMenu {
+                    if entry.acceptedAt == nil {
+                        Button(action: cancelAndEdit) {
+                            Label("Cancel and edit", systemImage: "pencil")
+                        }
+                        .disabled(sending)
+                    }
+                }
+                if entry.acceptedAt == nil {
+                    TimelineView(.periodic(from: entry.item.createdAt, by: 1)) { context in
+                        HStack(spacing: 4) {
+                            Image(systemName: "clock")
+                            if context.date.timeIntervalSince(entry.item.createdAt) >= OutboxPolicy.waitingNoticeAfter {
+                                Text("Waiting for connection")
+                            }
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 6)
+                    }
+                }
+            }
         }
-        .padding(.horizontal, 8)
-        .animation(.easeOut(duration: 0.15), value: step)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("live-status-line")
+        .accessibilityIdentifier("unsent-bubble")
     }
 }
 

@@ -258,14 +258,12 @@ public func isActivityReceipt(_ message: Message) -> Bool {
 public struct LiveNarration: Equatable, Sendable {
     /// Rows the transcript leaves out while the turn runs.
     public let hiddenIds: Set<String>
-    /// The newest of them: the one grey status line shown instead.
-    public let latest: String?
 
-    public static let none = LiveNarration(hiddenIds: [], latest: nil)
+    public static let none = LiveNarration(hiddenIds: [])
 }
 
 /// At Hidden, a working bot's in-between messages ("Let me check the logs")
-/// are one grey status line rather than a pile of bubbles (Omkar, 2026-10-03).
+/// stay out of the transcript; the typing bubble alone says it is working.
 ///
 /// Only the turn answering the latest message, only while the bot works, and
 /// only until the server marks the turn's final reply: then the transcript
@@ -280,7 +278,7 @@ public func liveNarration(_ messages: [Message], busy: Bool, detail: ActivityDet
     guard let turn = said.last?.turnId else { return .none }
     let narration = said.filter { $0.turnId == turn }
     guard !narration.contains(where: { $0.turnTerminal == true }) else { return .none }
-    return LiveNarration(hiddenIds: Set(narration.map(\.id)), latest: narration.last?.text)
+    return LiveNarration(hiddenIds: Set(narration.map(\.id)))
 }
 
 /// Folds a transcript to the requested level of detail.
