@@ -6,9 +6,10 @@ const KEY = "omb-drafts";
 const ATTACHMENTS_KEY = "omb-draft-attachments";
 const SEND_IDS_KEY = "omb-draft-send-ids";
 const CHANNEL_MODES_KEY = "omb-draft-channel-modes";
+const REPLIES_KEY = "omb-draft-replies";
 // Outside React, so a late failure from an unmounted composer cannot overwrite a newer draft.
 const draftRevisions = new Map<string, number>();
-const replyDrafts = new Map<string, string>();
+const textDraftListeners = new Set<() => void>();
 type ChannelMode = "chat" | "goal";
 type DraftRestore = { text: string; attachments: Attachment[]; channelMode?: ChannelMode };
 type DraftRestoreListener = (draft: DraftRestore) => void;
@@ -50,6 +51,8 @@ const textDraftsByStore = new WeakMap<object, Map<string, string>>();
 const attachmentDraftsByStore = new WeakMap<object, Map<string, Attachment[]>>();
 const fallbackChannelModes = new Map<string, ChannelMode>();
 const channelModesByStore = new WeakMap<object, Map<string, ChannelMode>>();
+const fallbackReplyDrafts = new Map<string, string | undefined>();
+const replyDraftsByStore = new WeakMap<object, Map<string, string | undefined>>();
 
 function memoryFor<T>(
   store: Store,
@@ -87,6 +90,19 @@ export function getDraft(store: Store, id: string): string {
 export function setDraft(store: Store, id: string, text: string): void {
   memoryFor(store, textDraftsByStore, fallbackTextDrafts).set(id, text);
   if (store) saveDraftLater(store, id);
+  for (const listener of textDraftListeners) listener();
+}
+
+function subscribeToTextDrafts(listener: () => void): () => void {
+  textDraftListeners.add(listener);
+  return () => { textDraftListeners.delete(listener); };
+}
+
+/** The unsent text of a composer, trimmed, for a list row that marks it; "" when there is none. An empty `id` reads
+ * nothing, so the row of the open chat does not redraw on every keystroke. */
+export function useSavedDraft(id: string): string {
+  const read = () => (id ? getDraft(getStore(), id).trim() : "");
+  return useSyncExternalStore(subscribeToTextDrafts, read, read);
 }
 
 const SAVE_DELAY_MS = 500;
@@ -174,16 +190,34 @@ export function setDraftAttachments(store: Store, id: string, attachments: Attac
   }
 }
 
+function writeReplyDraft(threadId: string, messageId: string | undefined): void {
+  const store = getStore();
+  const replies = read(store, REPLIES_KEY);
+  if (messageId) replies[threadId] = messageId;
+  else delete replies[threadId];
+  memoryFor(store, replyDraftsByStore, fallbackReplyDrafts).set(threadId, messageId);
+  try {
+    store?.setItem(REPLIES_KEY, JSON.stringify(replies));
+  } catch {
+  }
+}
+
 export function rememberReplyDraft(threadId: string, messageId: string): void {
-  replyDrafts.set(threadId, messageId);
+  writeReplyDraft(threadId, messageId);
 }
 
 export function replyDraft(threadId: string): string | undefined {
-  return replyDrafts.get(threadId);
+  const store = getStore();
+  const memory = memoryFor(store, replyDraftsByStore, fallbackReplyDrafts);
+  if (memory.has(threadId)) return memory.get(threadId);
+  const stored = read(store, REPLIES_KEY)[threadId];
+  const value = typeof stored === "string" ? stored : undefined;
+  memory.set(threadId, value);
+  return value;
 }
 
 export function clearReplyDraft(threadId: string): void {
-  replyDrafts.delete(threadId);
+  writeReplyDraft(threadId, undefined);
 }
 
 export function selectReplyDraft(draftId: string, threadId: string, messageId: string): void {

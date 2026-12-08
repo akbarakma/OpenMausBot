@@ -6,7 +6,7 @@ import { sidebarState } from "./sidebar-state"; import { sameFields, useStoreDis
 import { api, formatTime, visibleMessages, currentTaskBot, botOpensTo, openBot, openThread, type Action, type AppState, type Bot, type BotProject, type Group, type InstanceInfo, type Message } from "@/state/store";
 import { approvalModeFor } from "../../shared/approval-mode";
 import { liveActivityLabel, sidebarMessage } from "@/lib/live-activity";
-import { SidebarWorkingStep } from "./SidebarWorkingStep"; import { FadeLine } from "./FadeLine";
+import { SidebarWorkingStep } from "./SidebarWorkingStep"; import { FadeLine } from "./FadeLine"; import { SidebarDraftBadge, SidebarDraftLine } from "./SidebarDraftLine"; import { useSavedDraft } from "@/lib/drafts";
 import { openBotRow } from "@/state/thread-navigation";
 
 import { BotAvatar } from "./Avatar";
@@ -726,6 +726,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
   );
   const { waiting, working, running, failed, teammateWait, queued } = sidebarBotStatus(bot, pendingQueued, visible);
   const { unread, noticing } = useBotUnread(bot);
+  const savedDraft = useSavedDraft(selected ? "" : `bot:${bot.id}:${bot.threadId}`), draft = waiting ? "" : savedDraft;
   const face = useBotFace({ bot, messages: visible, running, selected, motion: mascotMotion, noticing, hops: true });
   const onLiveCall = liveBadgeFor(bot.id, liveMedia, liveCall);
   const body = (
@@ -754,6 +755,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
             </Crown>
           </span>
         )}
+        {draft && iconOnly && !onLiveCall && <SidebarDraftBadge />}
         {onLiveCall && iconOnly && (
           <span className="absolute -right-1 -top-1 flex rounded-full bg-panel p-0.5">
             <Phone className="size-3 shrink-0 text-success" role="img" aria-label={t("call.live.badge")} data-testid="live-call-badge">
@@ -800,7 +802,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
             </span>
           ) : (
             <span className={cn("flex min-w-0 items-center gap-1.5 truncate text-[13px] leading-[18px]", waiting ? simpleRow ? "text-warning" : "font-semibold text-warning" : "text-ink-secondary")}>
-              {working ? (
+              {draft ? <SidebarDraftLine text={draft} /> : working ? (
                 <SidebarWorkingStep bot={bot} last={last} />
               ) : (
                 <FadeLine>{waiting ? t("sidebar.preview.waiting") : teammateWait ? t("sidebar.preview.waitingOnTeammate") : queued && !failed ? t("task.queued") : failed ? lastLine(bot, said, instances, advanced) : botPreview(bot, said, instances, advanced)}</FadeLine>

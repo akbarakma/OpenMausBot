@@ -9,34 +9,34 @@ setLocale("en");
 const target = { id: "m1", role: "bot", kind: "text", at: 1, text: "The user answered your questions.\nSecond line", from: { botId: "w", name: "Willow", color: "green" } } as Message;
 
 describe("composer reply strip", () => {
-  const html = renderToStaticMarkup(createElement(ComposerReplyStrip, { message: target, onClear: () => {} }));
+  const html = renderToStaticMarkup(createElement(ComposerReplyStrip, { message: target, botColor: "pink", onClear: () => {} }));
 
-  it("is one soft strip: arrow, one-line excerpt, x", () => {
-    expect(html).toContain("rounded-2xl");
-    expect(html).toContain("bg-ink/[0.06]");
-    expect(html).not.toMatch(/border-s|border-accent/);
+  it("names who it answers in the bot's colour, above a one-line excerpt, with an x", () => {
+    expect(html).toMatch(/role="group" aria-label="Replying to Willow"/);
+    expect(html).toMatch(/data-bot-color="green" class="[^"]*bot-identity[^"]*">Replying to Willow</);
     expect(html).toContain("truncate");
     expect(html).toContain("The user answered your questions.");
     expect(html).toContain('aria-label="Cancel reply"');
-  });
-
-  it("names who it answers for screen readers, not as a second visible line", () => {
-    expect(html).toMatch(/role="group" aria-label="Replying to Willow"/);
-    expect(html).toContain('<span class="sr-only">Replying to Willow: </span>');
-  });
-
-  it("mirrors the arrow and keeps the excerpt's own direction in RTL", () => {
-    expect(html).toContain("rtl:-scale-x-100");
     expect(html).toContain('dir="auto"');
+  });
+
+  it("falls back to the chat's bot colour, and draws no colour for the person's own message", () => {
+    const fromChat = renderToStaticMarkup(createElement(ComposerReplyStrip, { message: { ...target, from: undefined }, botColor: "pink" }));
+    expect(fromChat).toContain('data-bot-color="pink"');
+    const own = renderToStaticMarkup(createElement(ComposerReplyStrip, { message: { ...target, role: "user", from: undefined } as Message, botColor: "pink" }));
+    expect(own).not.toContain("data-bot-color");
   });
 });
 
 describe("reply quote in a sent message", () => {
-  it("uses the same strip family, without the accent border", () => {
-    const html = renderToStaticMarkup(createElement(ReplyQuote, { message: target, compact: true, onJump: () => {} }));
-    expect(html).toContain("rounded-2xl");
-    expect(html).toContain("bg-ink/[0.06]");
-    expect(html).not.toMatch(/border-s|border-accent/);
+  const html = renderToStaticMarkup(createElement(ReplyQuote, { message: { ...target, text: "So `--category` sets **the** new category." }, onJump: () => {} }));
+
+  it("is one inset button: bar, name, two lines of plain text", () => {
+    expect(html).toMatch(/^<button type="button" data-reply-quote/);
+    expect(html).toContain("bg-inset");
     expect(html).toContain(">Willow<");
+    expect(html).toContain("line-clamp-2");
+    expect(html).toContain("So --category sets the new category.");
+    expect(html).toContain('<span class="sr-only">Replying to Willow: </span>');
   });
 });

@@ -168,7 +168,6 @@ export const RoomTextMessage = memo(function RoomTextMessage({
               <ReplyQuote
                 message={replyTarget}
                 fallbackName={t("room.fallbackBot")}
-                compact
                 onJump={() =>
                   dispatch({ type: "focusMessage", threadId, messageId: replyTarget.id })
                 }

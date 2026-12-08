@@ -2227,6 +2227,7 @@
   "sidebar.searchClose": "Close search",
   "sidebar.noMatch": "Nothing matches “{query}”",
   "sidebar.preview.waiting": "Waiting for you…",
+  "sidebar.preview.draft": "Draft",
   "sidebar.preview.waitingOnTeammate": "Waiting on a teammate…",
   "sidebar.preview.failed": "Ran into a problem",
   "sidebar.preview.working": "Working…",

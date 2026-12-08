@@ -28,8 +28,12 @@ import {
   setDraft,
   setDraftAttachments,
   setDraftChannelMode,
+  clearReplyDraft,
+  rememberReplyDraft,
+  replyDraft,
   useComposerChannelMode,
   useDraft,
+  useSavedDraft,
 } from "./drafts";
 import { citationAttachment, createCitationTextSelector } from "./citations";
 import { composeMessage } from "./composer-attachments";
@@ -558,5 +562,27 @@ describe("saving typed drafts", () => {
     leavePage();
     expect(writes).toHaveLength(1);
     expect(JSON.parse(writes[0])).toEqual({ "bot:other-window:thread": "theirs" });
+  });
+});
+
+describe("draft marks for list rows", () => {
+  it("keeps the message being answered across a reload, until it is cleared", () => {
+    const store = memoryStorage();
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: store });
+    rememberReplyDraft("reply-thread", "m7");
+    expect(JSON.parse(store.getItem("omb-draft-replies")!)).toEqual({ "reply-thread": "m7" });
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: copyStorage(store) });
+    expect(replyDraft("reply-thread")).toBe("m7");
+    clearReplyDraft("reply-thread");
+    expect(replyDraft("reply-thread")).toBeUndefined();
+  });
+
+  it("gives a row the trimmed unsent text, and nothing for an empty id", () => {
+    const store = memoryStorage();
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: store });
+    setDraft(store, "bot:mark:t1", "  i wanna try the mcp gateway \n");
+    function Row({ id }: { id: string }) { return createElement("span", null, useSavedDraft(id)); }
+    expect(renderToStaticMarkup(createElement(Row, { id: "bot:mark:t1" }))).toBe("<span>i wanna try the mcp gateway</span>");
+    expect(renderToStaticMarkup(createElement(Row, { id: "" }))).toBe("<span></span>");
   });
 });

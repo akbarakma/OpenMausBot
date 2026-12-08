@@ -26,6 +26,8 @@ const LINE = cn(LINE_SHAPE, "cursor-pointer transition-colors hover:bg-ink/[0.06
 
 type Dispatch = (action: Action) => void;
 
+const FOLLOW_SLACK_PX = 48;
+
 // A line opens the place that holds what changed; a deleted thing, a wait or an app setting has no such place.
 export function appliedTarget(card: OptionCardData): ((dispatch: Dispatch) => void) | undefined {
   const skill = card.skillRequest;
@@ -117,7 +119,7 @@ function WorkDialog({ pair, onClose }: { pair: { a: string; b: string } | null; 
     <div className="ui-scrim fixed inset-0 z-50 flex items-center justify-center p-4 motion-reduce:animate-none"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={dialog} role="dialog" aria-modal="true" tabIndex={-1} aria-label={label} data-work-modal=""
-        className="ui-modal animate-pop-in flex h-[min(760px,calc(100vh-48px))] w-[min(600px,calc(100vw-32px))] flex-col overflow-hidden text-ink outline-none motion-reduce:animate-none">
+        className="ui-modal animate-pop-in flex h-[min(900px,calc(100vh-48px))] w-[min(880px,calc(100vw-64px))] flex-col overflow-hidden text-ink outline-none motion-reduce:animate-none">
         <header className="flex h-14 shrink-0 items-center justify-center px-5">
           {panel ? <h2 className="truncate text-[14px] font-medium">{label}</h2> : a && b && (
             <h2 className="flex min-w-0 items-center gap-2 text-[14px] font-medium" aria-label={label}>
@@ -169,6 +171,7 @@ function Transcript({ a, b }: { a: string; b: string }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
   const touched = Math.max(0, ...state.bots.filter((bot) => bot.id === a || bot.id === b)
     .flatMap((bot) => (bot.tasks ?? []).map((task) => task.updatedAt ?? 0)));
 
@@ -179,7 +182,7 @@ function Transcript({ a, b }: { a: string; b: string }) {
       .then((body) => { if (live) setLines(body.lines); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [a, b, attempt, touched]);
-  useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [lines]);
+  useEffect(() => { if (atBottom.current) scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [lines]);
 
   if (failed && !lines) return (
     <div className="flex items-center justify-center gap-3 p-6 text-sm text-ink-secondary">
@@ -191,7 +194,8 @@ function Transcript({ a, b }: { a: string; b: string }) {
   if (!lines.length) return <p className="p-6 text-center text-sm text-ink-secondary">{t("chat.exchange.empty")}</p>;
   const today = localDay(Date.now());
   return (
-    <div ref={scroller} className="h-full overflow-y-auto px-5 pb-5" data-exchange-transcript="">
+    <div ref={scroller} className="h-full overflow-y-auto px-5 pb-5" data-exchange-transcript=""
+      onScroll={({ currentTarget: el }) => { atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_SLACK_PX; }}>
       {lines.map((line, index) => {
         const bot = state.bots.find((candidate) => candidate.id === line.botId);
         const newDay = index === 0 || localDay(lines[index - 1]!.at) !== localDay(line.at);
@@ -202,7 +206,7 @@ function Transcript({ a, b }: { a: string; b: string }) {
               <span className="mt-0.5 shrink-0">{bot && <BotAvatar bot={bot} state="happy" size={26} animated={false} />}</span>
               <div className="flex min-w-0 max-w-[86%] flex-col items-start gap-1">
                 <span className="px-1 text-[13px] font-semibold text-ink-secondary" style={bot ? nameColor(bot) : undefined}>{bot?.name}</span>
-                {line.text ? <div ref={hugBubble} className={SIMPLE_BOT_BUBBLE}><ChatMarkdown text={line.text} /></div>
+                {line.text ? <div ref={hugBubble} className={cn(SIMPLE_BOT_BUBBLE, "max-w-full")}><ChatMarkdown text={line.text} /></div>
                   : <div className="px-1 text-[13px] text-ink-secondary">{t(`chat.exchange.${line.status ?? "working"}`)}</div>}
                 {line.id.endsWith(":reply") && <span className="px-1 text-[12px] text-ink-tertiary">{formatTime(line.at)}</span>}
               </div>
