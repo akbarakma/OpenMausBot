@@ -23,6 +23,7 @@ enum PrefKey {
 }
 
 enum PhoneDrafts {
+    static let saved = Notification.Name("companion.composerDraftSaved")
     static let store = ComposerDraftStore(
         root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("composer-drafts", isDirectory: true)
@@ -132,4 +133,18 @@ enum IslandSeen {
               let list = try? JSONDecoder().decode([String].self, from: data) else { return [] }
         return Set(list)
     }
+}
+
+/// Home's read of each chat's unsent text, cached until a chat saves its draft again.
+final class HomeDrafts {
+    private var texts: [String: String] = [:]
+
+    func text(threadId: String) -> String {
+        if let cached = texts[threadId] { return cached }
+        let text = PhoneDrafts.store.text(threadId: threadId) ?? ""
+        texts[threadId] = text
+        return text
+    }
+
+    func forget() { texts.removeAll() }
 }

@@ -61,4 +61,22 @@ final class ComposerDraftStoreTests: XCTestCase {
         let again = ComposerDraftStore(root: root)
         XCTAssertEqual(again.load(threadId: "chloe")?.text, "one")
     }
+
+    func testDraftTextReadsOnlyTheTrimmedText() throws {
+        let store = ComposerDraftStore(root: root)
+        XCTAssertNil(store.text(threadId: "t1"))
+        try store.save(threadId: "t1", record: ComposerDraftRecord(text: "  i wanna try the mcp gateway\n", reply: nil, attachments: []))
+        XCTAssertEqual(store.text(threadId: "t1"), "i wanna try the mcp gateway")
+        try store.save(threadId: "t2", record: ComposerDraftRecord(
+            text: " ", reply: ComposerReply(messageId: "m1", author: "Mira", preview: "Hi"), attachments: []
+        ))
+        XCTAssertNil(store.text(threadId: "t2"))
+    }
+
+    func testAReplySnippetDropsMarkdownMarks() {
+        XCTAssertEqual(
+            ReplySnippet.plain("💸 You paid **Rp341.5k** with `--category`\n\n## [Email](https://x.test) here"),
+            "💸 You paid Rp341.5k with --category Email here"
+        )
+    }
 }

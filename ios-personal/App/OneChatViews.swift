@@ -220,6 +220,7 @@ struct ExchangeSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(PrefKey.chatBackdrop) private var chatBackdropRaw = ChatBackdrop.fallback.rawValue
     @State private var lines: [ExchangeLine]?
+    @State private var atBottom = true
     @State private var failed = false
 
     private var botA: Bot? { session.state.bot(a) }
@@ -281,8 +282,11 @@ struct ExchangeSheet: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
                 }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 48
+                } action: { _, near in atBottom = near }
                 .onAppear { proxy.scrollTo(lines.last?.id, anchor: .bottom) }
-                .onValueChange(of: lines.last?.id) { id in proxy.scrollTo(id, anchor: .bottom) }
+                .onValueChange(of: lines.last?.id) { id in if atBottom { proxy.scrollTo(id, anchor: .bottom) } }
             }
         } else if lines != nil {
             Text("These bots have not messaged each other yet.")
@@ -331,8 +335,8 @@ struct ExchangeSheet: View {
                         .padding(.leading, 4)
                 }
             }
-            .frame(maxWidth: 300, alignment: .leading)
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, 24)
         }
     }
 

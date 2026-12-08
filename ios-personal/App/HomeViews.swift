@@ -18,9 +18,11 @@ struct HomeRow: View, Equatable {
     /// become "Yesterday" after midnight.
     let today: Date
     let waiting: Bool
+    /// Unsent text on this phone; it takes the preview's place.
+    var draft = ""
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.preview == rhs.preview && lhs.at == rhs.at && lhs.today == rhs.today
+        lhs.preview == rhs.preview && lhs.draft == rhs.draft && lhs.at == rhs.at && lhs.today == rhs.today
             && lhs.waiting == rhs.waiting && lhs.members == rhs.members && sameContent(lhs.chat, rhs.chat)
     }
 
@@ -76,10 +78,15 @@ struct HomeRow: View, Equatable {
                         .fixedSize()
                 }
                 HStack(spacing: 8) {
-                    Text(verbatim: preview.isEmpty ? " " : preview)
-                        .font(.body)
-                        .foregroundStyle(Color.secondary)
-                        .lineLimit(1)
+                    if draft.isEmpty {
+                        Text(verbatim: preview.isEmpty ? " " : preview)
+                            .font(.body)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    } else {
+                        DraftLine(text: draft)
+                            .transition(.opacity)
+                    }
                     Spacer(minLength: 0)
                     if waiting {
                         Image(systemName: "hand.raised.fill")
@@ -100,6 +107,30 @@ struct HomeRow: View, Equatable {
         .padding(.vertical, 16)
         .frame(minHeight: 80)
         .contentShape(Rectangle())
+        .animation(.easeOut(duration: 0.18), value: draft.isEmpty)
+    }
+}
+
+/// "Draft · what you typed", in place of a chat's latest message.
+struct DraftLine: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "pencil.line")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.orange)
+                .accessibilityHidden(true)
+            Text("Draft")
+                .fontWeight(.medium)
+                .foregroundStyle(Color.orange)
+                .fixedSize()
+            Text(verbatim: "· \(text.replacingOccurrences(of: "\n", with: " "))")
+                .foregroundStyle(Color.secondary)
+                .lineLimit(1)
+        }
+        .font(.body)
+        .accessibilityElement(children: .combine)
     }
 }
 

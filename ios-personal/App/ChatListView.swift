@@ -28,6 +28,8 @@ struct ChatListView: View {
     /// The preview lines, folded again only for a thread that changed.
     /// Filled while rendering: a cache, not something any view observes.
     @State private var previewCache = RosterPreviewCache()
+    @State private var drafts = HomeDrafts()
+    @State private var draftRevision = 0
     @FocusState private var searchFocused: Bool
 
     private var homeFill: Color {
@@ -90,6 +92,10 @@ struct ChatListView: View {
             .toolbar(.hidden, for: .navigationBar)
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
                 today = RosterDay.today
+            }
+            .onReceive(NotificationCenter.default.publisher(for: PhoneDrafts.saved).receive(on: RunLoop.main)) { _ in
+                drafts.forget()
+                draftRevision += 1
             }
             .navigationDestination(for: Chat.self) { ChatView(chat: $0) }
             .onValueChange(of: session.notificationChat) { chat in
@@ -313,7 +319,8 @@ struct ChatListView: View {
     }
 
     private func rows(_ rows: [ChatSummary], waiting: Set<String>) -> some View {
-        ForEach(rows) { summary in
+        let _ = draftRevision
+        return ForEach(rows) { summary in
             let row = Button { open(summary) } label: {
                 HomeRow(
                     chat: summary.chat,
@@ -321,7 +328,8 @@ struct ChatListView: View {
                     preview: summary.preview,
                     at: summary.lastActivity,
                     today: today,
-                    waiting: waiting.contains(summary.chat.threadId)
+                    waiting: waiting.contains(summary.chat.threadId),
+                    draft: drafts.text(threadId: summary.chat.threadId)
                 )
                 .equatable()
             }

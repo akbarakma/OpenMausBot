@@ -427,7 +427,7 @@ struct ChatView: View {
         }
         .sheet(item: $shownWork) { work in
             switch work {
-            case let .exchange(a, b): ExchangeSheet(a: a, b: b)
+            case let .exchange(a, b): ExchangeSheet(a: a, b: b).presentationDetents([.large]).presentationSizing(.page)
             case let .thread(ref): WorkThreadSheet(ref: ref)
             }
         }
@@ -1089,6 +1089,7 @@ struct ChatView: View {
             return
         }
         try? PhoneDrafts.store.save(threadId: thread, record: record)
+        NotificationCenter.default.post(name: PhoneDrafts.saved, object: nil)
     }
 
     private func restoreDraft(_ thread: String) {
@@ -1912,12 +1913,6 @@ struct ChatView: View {
 
             composerSuggestions(text, pendingApproval: snapshot.hasPendingApproval)
 
-            if let reply = replyingTo, reply.threadId == threadId {
-                ReplyQuote(author: reply.reply.author, text: reply.reply.preview) { replyingTo = nil }
-                    .accessibilityIdentifier("composer-reply")
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
             if !attachments.isEmpty {
                 attachmentStrip
             }
@@ -2048,16 +2043,28 @@ struct ChatView: View {
     private func composerBar(_ text: Binding<String>) -> some View {
         let tone = MyBubble.of(current)
         let sendable = canSend(text.wrappedValue)
-        return HStack(alignment: .bottom, spacing: 6) {
-            plusButton
-            composerField(text)
-            dictationButton
-            if current.canStop && !sendable {
-                stopButton(tone)
-            } else {
-                sendButton(canSend: sendable, tone: tone)
+        return VStack(spacing: 6) {
+            if let reply = replyingTo, reply.threadId == threadId {
+                ComposerReplyStrip(
+                    author: reply.reply.author, text: reply.reply.preview, tint: MausPalette.color(current.color),
+                    jump: { TranscriptActions(threadId: threadId, session: session, router: router).showQuoted(reply.reply.messageId) },
+                    cancel: { replyingTo = nil }
+                )
+                .accessibilityIdentifier("composer-reply")
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                plusButton
+                composerField(text)
+                dictationButton
+                if current.canStop && !sendable {
+                    stopButton(tone)
+                } else {
+                    sendButton(canSend: sendable, tone: tone)
+                }
             }
         }
+        .animation(.easeOut(duration: 0.2), value: replyingTo?.reply.messageId)
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
         .frame(minHeight: Self.composerBarHeight)
@@ -2386,14 +2393,6 @@ struct MessageRow: View, Equatable {
         // text-selection UI. Parsed once per message: MessagePresentation.
         let presentation = MessagePresentations.of(message)
         VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 6) {
-            if let quoted {
-                Button { actions.showQuoted(quoted.id) } label: {
-                    ReplyQuote(author: author(of: quoted), text: MessagePresentations.of(quoted).visibleText)
-                        .frame(maxWidth: 300)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("reply-quote-\(message.id)")
-            }
             content(presentation)
 
             if message.isViaCall {
@@ -2623,7 +2622,13 @@ struct MessageRow: View, Equatable {
     }
 
     private func bubble(_ presentation: MessagePresentation) -> TextBubble {
-        TextBubble(message: message, presentation: presentation, context: context, tailed: endsRun, actions: actions)
+        TextBubble(message: message, presentation: presentation, context: context, tailed: endsRun, actions: actions, quote: quote)
+    }
+
+    private var quote: TextBubble.Quote? {
+        quoted.map { quoted in
+            TextBubble.Quote(id: quoted.id, author: author(of: quoted), text: MessagePresentations.of(quoted).visibleText)
+        }
     }
 
     private func reactionGroups(_ reactions: [Reaction]) -> [(emoji: String, count: Int, mine: Bool)] {
@@ -2638,43 +2643,78 @@ private struct ShareFile: Identifiable {
     var id: String { url.path }
 }
 
-struct ReplyQuote: View {
+/// The message a sent one answers, drawn inside its bubble: a darker inset with a bar, the author and two plain lines.
+struct BubbleQuote: View {
+    @Environment(\.myBubble) private var myBubble
     let author: String
     let text: String
-    var cancel: (() -> Void)?
+    let mine: Bool
+    let tint: Color
 
     var body: some View {
-        HStack(spacing: 8) {
-            Capsule()
-                .fill(Color.accentColor)
-                .frame(width: 3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: author)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                Text(verbatim: text.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.secondary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let cancel {
-                Button(action: cancel) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.secondary)
-                .accessibilityLabel("Cancel reply")
-            }
+        let ink = mine ? myBubble.ink : tint
+        VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: author)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(ink)
+                .lineLimit(1)
+            Text(verbatim: ReplySnippet.plain(text))
+                .font(.system(size: 14))
+                .foregroundStyle(mine ? myBubble.ink.opacity(0.82) : Color.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, 10)
-        .padding(.trailing, cancel == nil ? 10 : 0)
-        .padding(.vertical, cancel == nil ? 6 : 0)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 11)
+        .padding(.trailing, 10)
+        .padding(.vertical, 6)
+        .background(alignment: .leading) { Rectangle().fill(ink).frame(width: 3) }
+        .background(mine ? Color.black.opacity(0.18) : Color.primary.opacity(0.07))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// The message you are answering, inside the composer above the field.
+struct ComposerReplyStrip: View {
+    let author: String
+    let text: String
+    let tint: Color
+    let jump: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: jump) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Replying to \(author)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                    Text(verbatim: ReplySnippet.plain(text))
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 12)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows the message")
+            Button(action: cancel) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.secondary)
+            .accessibilityLabel("Cancel reply")
+        }
+        .background(alignment: .leading) { Rectangle().fill(tint).frame(width: 3) }
+        .background(Color.primary.opacity(0.07))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -2704,6 +2744,13 @@ struct TextBubble: View {
     var tailed = true
     let actions: TranscriptActions
     var head: AutomationHeadView?
+    var quote: Quote?
+
+    struct Quote {
+        let id: String
+        let author: String
+        let text: String
+    }
 
     var body: some View {
         let mine = message.role == .user
@@ -2717,6 +2764,16 @@ struct TextBubble: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 if let head { head }
+                if let quote {
+                    Button { actions.showQuoted(quote.id) } label: {
+                        BubbleQuote(author: quote.author, text: quote.text, mine: mine, tint: MausPalette.color(context.color))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, -6)
+                    .padding(.top, -4)
+                    .padding(.bottom, 2)
+                    .accessibilityIdentifier("reply-quote-\(message.id)")
+                }
                 if let speaker, !mine {
                     Text(speaker.name)
                         .font(.system(size: 13, weight: .semibold))

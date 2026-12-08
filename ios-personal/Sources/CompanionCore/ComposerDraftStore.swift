@@ -61,6 +61,15 @@ public struct ComposerDraftStore: Sendable {
         return ComposerDraftRecord(text: manifest.text, reply: manifest.reply, attachments: attachments)
     }
 
+    /// The draft's text alone, trimmed, without reading its attachments; nil when there is none.
+    public func text(threadId: String) -> String? {
+        let manifestURL = folderURL(threadId).appendingPathComponent("draft.json")
+        guard let data = try? Data(contentsOf: manifestURL),
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else { return nil }
+        let text = manifest.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
     public func save(threadId: String, record: ComposerDraftRecord) throws {
         if record.isBlank {
             remove(threadId: threadId)
