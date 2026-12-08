@@ -17,6 +17,8 @@ import { backgroundTextSlots, type JobSlots } from "../job-slots.ts";
 import { wakeHoldOf } from "../routine-due.ts";
 import type { Routine, RoutineRun } from "../routines.ts";
 import { createRestWarmSummary } from "../personal-rest.ts";
+import { forgetContextReading } from "../personal-context-reset.ts";
+import { oneChatOn } from "../one-chat.ts";
 import { serverLine } from "../server-lines.ts";
 import type { Message, Store } from "../store.ts";
 import type { WaitRecord } from "../waits.ts";
@@ -44,7 +46,7 @@ type CompactFn = (threadId: string, options: { instructions: string; session?: s
 export interface WarmSummaryHostDeps {
   /** How many background engine jobs run at once, across bots (job-slots.ts). */
   slots?: JobSlots;
-  store: Pick<Store, "taskByThread" | "botByThread" | "groupByThread" | "activePath" | "appendMessage" | "setResumeCursor" | "setHandedMessages">;
+  store: Pick<Store, "taskByThread" | "botByThread" | "groupByThread" | "activePath" | "appendMessage" | "setResumeCursor" | "setHandedMessages" | "patchTask">;
   instance(instanceId: string): { adapter: { cacheKeepWarm?: { compact?: CompactFn; hold(threadId: string, until: number | null): boolean } } } | null | undefined;
   /** Off with `context.autoCompact: false` or OMB_WARM_SUMMARY=0. */
   enabled(): boolean;
@@ -121,7 +123,8 @@ export function createWarmSummaryHost(deps: WarmSummaryHostDeps) {
     const { state, exchanges } = keptAfterSummary(sinceFreshStart(store.activePath(threadId)), result.session, task.handedMessages?.[instanceId]);
     store.setResumeCursor(botId, instanceId, result.session, threadId);
     store.setHandedMessages(botId, threadId, instanceId, state);
-    store.appendMessage(threadId, askedByPerson ? { role: "bot", kind: "compaction", engineCompaction: true }
+    forgetContextReading(store, botId, threadId);
+    store.appendMessage(threadId, askedByPerson || oneChatOn() ? { role: "bot", kind: "compaction", engineCompaction: true }
       : { role: "bot", kind: "activity", tool: { name: serverLine(deps.language?.(threadId), "server.warmSummary.summarized"), ok: true } });
     deps.log?.(`${askedByPerson ? "compact now" : "warm summary"} ${threadId}: moved to its summarized session, keeping ${exchanges} exchange(s) word for word`);
     return { ok: true };
@@ -165,7 +168,8 @@ export function createWarmSummaryHost(deps: WarmSummaryHostDeps) {
         const stale = waited && !control.awaited() ? control.stale() : null;
         if (stale) return { ok: false, reason: `${stale.reason} (after waiting for a free slot)`, retry: stale.retry };
         if (plan.way === "native") return native(target, control);
-        return await deps.fold(target, control.signal) ? { ok: true } : { ok: false, reason: "the conversation does not need a summary yet" };
+        if (await deps.fold(target, control.signal)) { forgetContextReading(store, target.botId, target.threadId); return { ok: true }; }
+        return { ok: false, reason: "the conversation does not need a summary yet" };
       }, { signal: control.signal, urgent: control.awaited, onWait: () => { waited = true; } });
     },
     waiting: ({ threadId }) => { store.appendMessage(threadId, { role: "bot", kind: "activity", tool: { name: COMPACTION_STARTED_LINE, ok: true } }); },

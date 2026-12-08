@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import {
-  automatedThread, hideWorkSession, isWorkSession, loadOneChat, mainChatPosts, markPairExchange, sideJobLine, sideJobQuote, MAIN_THREAD_ALIAS, ONE_CHAT_ENV, oneChatOn, oneChatTools,
+  automatedThread, echoSentToMainChat, hideWorkSession, isWorkSession, loadOneChat, mainChatPosts, markPairExchange, sideJobLine, sideJobQuote, MAIN_THREAD_ALIAS, ONE_CHAT_ENV, oneChatOn, oneChatTools,
   pairMarkerLine, pairThread, reviewWindow, threadsPrompt, withMainThread, workSessionRecalls,
 } from "./one-chat.ts";
 import { createSkillReview, type SkillReviewDeps } from "./skill-review.ts";
@@ -69,6 +69,24 @@ it("leaves one row per message in the main chat, only for another bot's hidden e
   expect(markPairExchange(store, { ...ask, peerBotId: "mira" })).toBeNull();
   expect(store.lines).toHaveLength(2);
   expect(pairMarkerLine("asked", "Kara", "x".repeat(300))).toHaveLength("Message from Kara: ".length + 140);
+});
+
+it("copies a message a bot sends from its hidden work session into its main chat, and nothing else", () => {
+  const store = fakeStore();
+  const sent = { role: "bot" as const, kind: "activity" as const, from: { botId: "mira", name: "Mira", color: "pink" }, tool: { name: "Sent to Chloe", ok: true },
+    threadRef: { botId: "chloe", threadId: "chloe-work", title: "@Mira · work" } };
+  expect(echoSentToMainChat(store, "work", "main", sent)).toBe(sent);
+  expect(store.lines).toHaveLength(0);
+  hideWorkSession(store, "work");
+  echoSentToMainChat(store, "main", "main", sent);
+  echoSentToMainChat(store, "work", "main", { ...sent, threadRef: { ...sent.threadRef, botId: "mira" } });
+  echoSentToMainChat(store, "work", "main", { ...sent, threadRef: undefined });
+  expect(store.lines).toHaveLength(0);
+  echoSentToMainChat(store, "work", "main", sent);
+  expect(store.lines).toEqual([{ ...sent, threadId: "main" }]);
+  process.env[ONE_CHAT_ENV] = "0";
+  echoSentToMainChat(store, "work", "main", sent);
+  expect(store.lines).toHaveLength(1);
 });
 
 it("continues the one hidden exchange a sender has with a bot, whatever session the sender writes from", () => {

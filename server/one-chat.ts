@@ -116,6 +116,16 @@ export function markPairExchange(store: WorkStore, input: {
   });
 }
 
+/** A bot's message to a teammate from a hidden work session is copied into its own main chat, where the person reads
+ * what the bot did; otherwise only the teammate's chat shows it. */
+export function echoSentToMainChat<Row extends Omit<Message, "id" | "at">>(store: Pick<Store, "appendMessage" | "taskByThread" | "botByThread">,
+  fromThreadId: string, mainThreadId: string | undefined, row: Row): Row {
+  const sender = row.from?.botId;
+  if (!oneChatOn() || !mainThreadId || fromThreadId === mainThreadId || !sender || !row.threadRef || row.threadRef.botId === sender) return row;
+  if (store.botByThread(fromThreadId)?.id === sender && isWorkSession(store.taskByThread(sender, fromThreadId))) store.appendMessage(mainThreadId, structuredClone(row));
+  return row;
+}
+
 /** The rows a side job leaves in the main chat. Upstream words them as a thread the person can open ("Opened thread
  * #Title", "#Title replied"); `name` is the title, with upstream's "#" on a finished job. */
 export function sideJobLine(kind: "started" | "finished", name: string, upstream: string): string {

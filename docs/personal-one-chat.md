@@ -33,6 +33,9 @@ below.
   gets one row for the message and one for its answer: "Message from Kara: …"
   and "Replied to Kara: …". Each row carries a `threadRef` to the hidden
   thread. The sender's chat gets upstream's own request and result rows.
+  A bot that sends from one of its hidden work sessions also gets a copy of its
+  "Sent to Chloe" row in its main chat (`echoSentToMainChat`), which every
+  client shows as "Messaged Chloe".
   `GET /api/bots/<a>/exchange/<b>` returns what two bots said to each other,
   both ways, oldest first, at most 200 lines, with secrets redacted.
 - **Side jobs.** `start_thread` on the bot itself always reports back
@@ -88,6 +91,11 @@ below.
   bot or a restart, is dropped, because the cache may be gone. A new turn cancels it. A chat near the engine's own
   compaction point (`soon` or `ahead`) is still summarized at once. Off, upstream's 3-minute idle summary runs
   unchanged. While it is on, the keep-warm rows under Limits are hidden.
+- **Context meter after a summary.** The engine measures a summarized context only on its next turn, so the meter
+  kept the full reading from before. After an idle summary, Compact now or an idle fold, `forgetContextReading`
+  (`server/personal-context-reset.ts`) drops `usage.context` and `lastContextModel`. The desktop hides the meter until
+  the next turn reports. An idle summary also leaves the "Earlier context summarized" row Compact now leaves, not an
+  activity line.
 - **Skill paths.** A bot's prompt names a revisioned skill by its `.claude/skills/<name>` link, not its
   `.revisions/<hash>` folder, when the link resolves to that folder (`server/personal-skill-path.ts`). Every skill
   review rewrite made a new folder, so the prompt changed and the next turn re-wrote the whole prompt cache.
@@ -144,6 +152,7 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/index.ts` | `loadOneChat(DATA_DIR)` at start |
 | `server/index.ts` | `oneChatMainThread`, used by `resolveResultsThread`, `eventResultsThread`, `resolvePostThread` and `createChiefNotices` |
 | `server/index.ts` | in `coordinateBots`: `pairThread` after `workThreadFor`, `hideWorkSession` for a thread it creates, `markPairExchange` "asked" after the enqueue |
+| `server/index.ts` | in `coordinateBots`: `echoSentToMainChat` around upstream's `sentRow(…)` |
 | `server/index.ts` | in the coordinator's `report`: `markPairExchange` "replied", after upstream's check for a result row it already wrote, so a restart adds no second row |
 | `server/index.ts` | `start_thread`: `oneChatOn()` joins `body.reportBack === true` |
 | `server/index.ts` | `hideWorkSession` in the Burst and Bot API `opened` callbacks |
@@ -188,6 +197,7 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/host/browser.ts` | `devToolsUrlWhileWorking(port)` before the `cdp_url` relay in the live view's `devTools.url` |
 | `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient` |
 | `server/host/warm-summary-host.ts` | `createRestWarmSummary(…)` in place of `createWarmSummary` |
+| `server/host/warm-summary-host.ts` | `forgetContextReading` after `setHandedMessages` in `native` and after a fold that wrote a summary; `oneChatOn()` joins `askedByPerson` for the compaction row |
 | `server/index.ts` | `restWindowMs(…)` around the window in the keep-warm `windowMs` dep |
 | `server/index.ts` | `restRoutes` after `inboxMuteRoutes`, with the same owner test |
 | `server/skills.ts` | `stableSkillFile` around a manifest skill's path in `skillsSystemPrompt` |
