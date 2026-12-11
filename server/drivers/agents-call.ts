@@ -32,6 +32,7 @@ import { callPageTool, PAGE_TOOL_NAMES } from "./agents-pages-tools.ts";
 import { callShareTool, SHARE_TOOL_NAMES } from "./agents-share-tool.ts";
 import { callPersonTool, PERSON_TOOL_NAMES } from "./agents-person-tools.ts";
 import { callDevsTool, DEVS_TOOL_NAMES } from "./agents-devs-tools.ts";
+import { BOT_REACT_TOOL, callBotReactTool } from "./personal-react-tool.ts";
 
 export interface ToolCallContext {
   botId: string;
@@ -406,6 +407,7 @@ export async function callTool(called: string, input: Json, context: ToolCallCon
     };
   }
   if (name === THREAD_POST_TOOL) return callThreadPostTool(args, context);
+  if (name === BOT_REACT_TOOL) return callBotReactTool(args, context);
   if (name === RENAME_THREAD_TOOL) return callRenameThreadTool(args, context);
   if (name === "select_computer") {
     if (args.surface !== undefined && (typeof args.surface !== "string" || !["auto", "cloud", "vm", "local", "browser"].includes(args.surface))) {

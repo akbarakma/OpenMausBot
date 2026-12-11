@@ -3,6 +3,8 @@
 // still makes the CLI connect the server before the first request (checked on 2.1.321). An older CLI ignores the mark
 // and loads every tool, and with tool search off every tool loads whatever the mark says.
 
+import { BOT_REACT_TOOL } from "./personal-react-tool.ts";
+
 /** The proxy's switch, set by the Claude driver: "1" marks every tool outside claudeAlwaysLoaded deferred. */
 export const DEFER_TOOLS_ENV = "OMB_AGENTS_DEFER_TOOLS";
 
@@ -28,7 +30,7 @@ export const claudeAlwaysLoaded = (chief: boolean): ReadonlySet<string> => chief
 /** `tools` with every tool outside the always-loaded set marked deferred. */
 export function withDeferMarks<Tool extends { name: string; _meta?: Record<string, unknown> }>(tools: readonly Tool[], chief = false): Tool[] {
   const loaded = claudeAlwaysLoaded(chief);
-  return tools.map((tool) => loaded.has(tool.name)
+  return tools.map((tool) => loaded.has(tool.name) || tool.name === BOT_REACT_TOOL
     ? tool
     : { ...tool, _meta: { ...tool._meta, [ALWAYS_LOAD_META]: false } });
 }

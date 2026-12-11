@@ -126,6 +126,13 @@ below.
   that one field with the `op` CLI (`op read op://<vault id>/<item id>/expiry`, token in its environment) and gives
   it as `MM/YYYY`. Without `op` on the server's `PATH`, the card still works but has no expiry.
 
+- **Reactions from bots.** A bot gets the `react` tool (`server/drivers/personal-react-tool.ts`): it puts 👍 👎 ❤️ 😂
+  🎉 👀 on the person's newest line, or on one of their last 10 lines whose text holds the `quote` it gives, stored as
+  `{ emoji, by: <bot id>, name, at }`. A second call replaces it. `server/personal-bot-react.ts` checks the call; a
+  routine's run or a side job has no line of the person's to react to and is refused. The one-chat prompt tells the bot to
+  react, and write nothing, when it would only acknowledge. A turn that only reacted still marks the chat unread, and its
+  notification reads "Reacted 👍 to “okay thanks”". Claude loads the tool up front, not behind its ToolSearch.
+
 A hidden thread is a thread whose `routineRunId` starts with `work:`. Every
 client already hides a thread that has a `routineRunId`, and a person who
 writes in a routine's run thread reveals it; a `work:` thread stays hidden.
@@ -172,7 +179,10 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/store.ts` | "Main Chat" as a new bot's first title, and for the chat made when the last one is deleted |
 | `server/host/bot-link-host.ts` | `hideWorkSession` on the "@sender · work" thread `openThread` makes when a bot of the person's other place hands work over |
 | `server/agents-turn.ts` | `OMB_ONE_CHAT` in the tool process's environment |
-| `server/drivers/agents-catalog.ts` | `oneChatTools` in `availableTools` |
+| `server/drivers/agents-catalog.ts` | `oneChatTools` in `availableTools`; `BOT_REACT_TOOL_DEFINITION` after `THREAD_POST_TOOL_DEFINITION`, which `oneChatTools` drops without one chat |
+| `server/drivers/agents-call.ts` | `callBotReactTool` after the `post_to_thread` call |
+| `server/drivers/agents-claude-defer.ts` | `withDeferMarks` leaves `react` loaded |
+| `server/index.ts` | `botReact` as `/api/internal/react` before `post-to-thread`; `replyOrReaction` around the reply of a direct turn's "done" notification |
 | `scripts/control-omb.ts` | the launcher's `oneChat` option |
 | `scripts/testing/control-omb-ui.ts` | `ui launch --one-chat`: a one-chat fixture whose fake engine reads `room-plan.json` in its data folder |
 | `server/automation-reports.ts` | `newestAutomationLines` skips an old quiet post |

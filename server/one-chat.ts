@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { BOT_REACT_TOOL } from "./drivers/personal-react-tool.ts";
 import { serverLine } from "./server-lines.ts";
 import type { Message, Store, TaskRecord } from "./store.ts";
 
@@ -155,9 +156,9 @@ const QUIET_RUN = " When a run may find nothing worth telling the person, the in
 interface CatalogTool { name: string; description: string }
 
 /** The tool list a bot with one chat sees: nothing that lists, closes or renames threads, side jobs described as hidden
- * work, and automations that say NOTHING NEW for a run with nothing to tell. */
+ * work, and automations that say NOTHING NEW for a run with nothing to tell. Only a bot with one chat gets react. */
 export function oneChatTools<Tool extends CatalogTool>(tools: readonly Tool[], env: Env = process.env): Tool[] {
-  if (!oneChatOn(env)) return [...tools];
+  if (!oneChatOn(env)) return tools.filter((tool) => tool.name !== BOT_REACT_TOOL);
   return tools.filter((tool) => !HIDDEN_TOOLS.has(tool.name))
     .map((tool) => (TOOL_DESCRIPTIONS[tool.name] ? { ...tool, description: TOOL_DESCRIPTIONS[tool.name]! }
       : tool.name === "trigger" ? { ...tool, description: `${tool.description}${QUIET_RUN}` } : tool));
@@ -176,7 +177,7 @@ export function workSessionRecalls(task: Pick<TaskRecord, "routineRunId" | "botA
 }
 
 const ONE_CHAT_PROMPT =
-  " The person has one chat with you, and it is the only conversation they see. Background work (a routine's run, a side job you start with start_thread, a teammate's message) runs in a session of its own that they never open. Its result comes back into the main chat by itself, and a teammate's message and your answer show there as one line each. Never tell the person to open, check or look at a thread, and never mention a thread by name. In background work, session_search reads your main chat when you need its context, and post_to_thread with thread_id \"main\" writes the person a message there when they must know or decide something now. When the person says to burst something, or a request is clearly many independent items worked in parallel, use the burst tool: it shows a card, nothing runs until they press Run, and the results come back here as one merged reply.";
+  " The person has one chat with you, and it is the only conversation they see. Background work (a routine's run, a side job you start with start_thread, a teammate's message) runs in a session of its own that they never open. Its result comes back into the main chat by itself, and a teammate's message and your answer show there as one line each. Never tell the person to open, check or look at a thread, and never mention a thread by name. To only acknowledge a message (ok, thanks), react to it with the react tool and write nothing. In background work, session_search reads your main chat when you need its context, and post_to_thread with thread_id \"main\" writes the person a message there when they must know or decide something now. When the person says to burst something, or a request is clearly many independent items worked in parallel, use the burst tool: it shows a card, nothing runs until they press Run, and the results come back here as one merged reply.";
 
 export function threadsPrompt(upstream: string): string {
   return oneChatOn() ? ONE_CHAT_PROMPT : upstream;
