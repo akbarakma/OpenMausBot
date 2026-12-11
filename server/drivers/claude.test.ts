@@ -10,7 +10,7 @@ import { DATA_DIR, ensureDirs, instanceConfigs, NATIVE_DIR, type AppConfig } fro
 import { TurnAuthenticationRefusedError, type ProviderInstance, type SendTurnInput } from "../contracts.ts";
 import { UNGATED_MCP_OUTPUT_TOKENS } from "../mcp-gate-config.ts";
 import { recordEvents, type EventRecorder } from "../testing/events.ts";
-import { BACKGROUND_CALL_TIMEOUT_MS, BACKGROUND_SETTINGS, backgroundCallArgs } from "./claude-background.ts";
+import { BACKGROUND_CALL_TIMEOUT_MS, BACKGROUND_SETTINGS, BACKGROUND_SYSTEM_PROMPT, backgroundCallArgs } from "./claude-background.ts";
 import { claudeHookSettings } from "./claude-hooks.ts";
 import {
   autoCompactWindow,
@@ -4527,6 +4527,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
       const { argv, env } = seen();
       expect(argv[argv.indexOf("--model") + 1]).toBe("claude-haiku-5-5");
       expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({ alwaysThinkingEnabled: false, disableAllHooks: true });
+      expect(argv[argv.indexOf("--system-prompt") + 1]).toBe(BACKGROUND_SYSTEM_PROMPT);
       expect(argv).not.toContain("--effort");
       expect(env.MAX_THINKING_TOKENS).toBeUndefined();
     }
@@ -4537,6 +4538,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     const turn = JSON.parse(readFileSync(turnDump, "utf8")) as { argv: string[] };
     expect(turn.argv[turn.argv.indexOf("--model") + 1]).toBe("claude-sonnet-5");
     expect(turn.argv.join(" ")).not.toContain("alwaysThinkingEnabled");
+    expect(turn.argv).not.toContain("--system-prompt");
   });
 
   it("reads the CLI version before a helper call, so an older CLI gets no --tools", async () => {
@@ -4560,13 +4562,13 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     const base = { model: "claude-haiku-5-5", outputFormat: "text" as const };
     const cli = (version: [number, number, number]) => (flag: Parameters<typeof claudeCliSupports>[1]) => claudeCliSupports(version, flag);
     expect(backgroundCallArgs({ ...base, supports: cli([2, 1, 296]), isolated: true })).toEqual([
-      "-p", "--model", "claude-haiku-5-5", "--output-format", "text", "--settings", BACKGROUND_SETTINGS,
+      "-p", "--model", "claude-haiku-5-5", "--output-format", "text", "--settings", BACKGROUND_SETTINGS, "--system-prompt", BACKGROUND_SYSTEM_PROMPT,
       "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "project",
     ]);
     // OMB_CLAUDE_INHERIT_USER_CONFIG keeps the person's own setup, still without tools
     expect(backgroundCallArgs({ ...base, supports: cli([2, 1, 296]), isolated: false })).not.toContain("--strict-mcp-config");
     expect(backgroundCallArgs({ ...base, supports: cli([1, 0, 100]), isolated: true })).toEqual([
-      "-p", "--model", "claude-haiku-5-5", "--output-format", "text", "--settings", BACKGROUND_SETTINGS, "--strict-mcp-config",
+      "-p", "--model", "claude-haiku-5-5", "--output-format", "text", "--settings", BACKGROUND_SETTINGS, "--system-prompt", BACKGROUND_SYSTEM_PROMPT, "--strict-mcp-config",
     ]);
   });
 
