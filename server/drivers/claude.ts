@@ -1395,9 +1395,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
           return;
         }
         if (session.context.frame(o) || session.tools?.frame(o) || session.spare) return;
-        authRecovery.frame(threadId, o, session.costTotal);
         // A replayed stdin message carries its images again: keep their bytes out of the log.
         appendNative(threadId, { dir: "in", source: "claude.sdk.message", msg: o?.type === "user" && o.isReplay === true && o.message ? diagnosticClaudeUserMessage(o) : o });
+        if (o.parent_tool_use_id && ["assistant", "user", "stream_event", "system", "result"].includes(o.type)) return;
+        authRecovery.frame(threadId, o, session.costTotal);
         if (session.elicit.frame(o)) return;
         if (session.turn?.continuationSilence && !(o.type === "system" && o.subtype === "init") && !(o.type === "user" && o.isReplay === true)) {
           clearTimeout(session.turn.continuationSilence);
@@ -1448,8 +1449,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
             }
             break;
           case "stream_event": {
-            // Subagent narration is dropped: parallel Tasks would interleave prose into one bubble.
-            if (o.parent_tool_use_id) break;
             const ev = o.event ?? {}, d = ev.delta ?? {}, draft = claudeToolDraft(session, ev);
             if (draft) emit({ ...base(threadId, currentTurnId()), ...draft });
             if (ev.type !== "content_block_delta") { const call = claudeCallUsage(session, ev); if (call) emit({ ...base(threadId, currentTurnId()), ...call }); break; }
