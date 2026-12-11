@@ -15,6 +15,16 @@ describe("sidebar previews", () => {
     expect(botPreview(bot, [...visible, message({ kind: "digest", text: "[digest]" }), screen()], [], false)).toBe("I painted a sunset in JS Paint.");
   });
 
+  it("says a bot reacted while its reaction to the person's newest line is the last thing that happened", () => {
+    const thanks = message({ role: "user", text: "okay thanks", reactions: [{ emoji: "👍", by: "ada", name: "Ada", at: 5 }] });
+    expect(botPreview(bot, [message({ text: "Booked it." }), thanks, step("react"), message({ kind: "digest", text: "[digest]" })], [], false)).toBe("Ada reacted 👍 to “okay thanks”");
+    expect(botPreview(bot, [thanks, message({ text: "Anything else?" })], [], false)).toBe("Anything else?");
+    const byPerson = message({ role: "user", text: "okay thanks", reactions: [{ emoji: "❤️", by: "user" }] });
+    expect(botPreview(bot, [byPerson], [], false)).toBe("okay thanks");
+    const room = { id: "g", name: "Ops", memberIds: ["ada", "bo"], messages: [message({ role: "user", text: "ship it", reactions: [{ emoji: "👀", by: "ada", at: 1 }, { emoji: "🎉", by: "bo", at: 2 }] })] } as unknown as Group;
+    expect(groupPreview(room, [bot, { ...bot, id: "bo", name: "Bo" } as Bot], [], false)).toBe("Bo reacted 🎉 to “ship it”");
+  });
+
   it("shows nothing for a conversation that holds only screen frames", () => {
     expect(botPreview(bot, [screen(), screen()], [], false)).toBe("");
     expect(lastPreviewable([screen(), message({ kind: "compaction" })])).toBeUndefined();

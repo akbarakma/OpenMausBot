@@ -12,6 +12,7 @@ import { isClientCancellation, isStoppedTurnName } from "../../shared/client-can
 import { roomWorkingPreview } from "@/lib/room-threads";
 import { localizedCard } from "@/lib/widget-text";
 import { widgetToText } from "../../shared/widget";
+import { botReactionPreview } from "@/lib/reaction-preview";
 
 /** The newest message a preview can show. A receipt or a screen frame says nothing about the conversation on its own. */
 export function lastPreviewable<T extends { kind: string }>(messages: readonly T[] | undefined): T | undefined {
@@ -45,6 +46,8 @@ function quotedLine(messages: readonly Message[], last: Message, advanced: boole
 export function lastLine(bot: Bot, visible: Message[], instances: InstanceInfo[], advanced: boolean): string {
   const newest = lastPreviewable(visible);
   if (!newest) return "";
+  const reacted = botReactionPreview(visible, (id) => id === bot.id ? bot.name : undefined);
+  if (reacted) return reacted;
   const last = quotedLine(visible, newest, advanced);
   if (last.kind === "options" && last.card) {
     // MausBot's intro by its first line, as each mode's intro says it.
@@ -82,6 +85,8 @@ export function groupPreview(group: Group, bots: Bot[], instances: InstanceInfo[
   if (group.working) return t("sidebar.preview.teamWorking");
   const newest = lastPreviewable(group.messages);
   if (!newest) return t("sidebar.preview.noMessages");
+  const reacted = botReactionPreview(group.messages, (id) => bots.find((bot) => bot.id === id)?.name);
+  if (reacted) return reacted;
   const last = quotedLine(group.messages, newest, advanced);
   if (last.kind === "text" && last.role !== "user" && isClientCancellation(last.text ?? "")) {
     const stopped = t("chat.turnStopped");

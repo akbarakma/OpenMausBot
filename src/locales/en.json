@@ -2237,6 +2237,7 @@
   "sidebar.preview.aBot": "A bot",
   "sidebar.preview.teamWorking": "The team is working…",
   "sidebar.preview.noMessages": "No messages yet",
+  "sidebar.preview.botReacted": "{name} reacted {emoji} to “{text}”",
   "sidebar.preview.signedOut": "{name} isn't signed in",
   "sidebar.preview.you": "You: {text}",
   "sidebar.section.pinned": "Pinned",

@@ -37,6 +37,7 @@ rail gets no bot drag, because it can only reorder inside a list.
 | `src/components/SidebarBotActivity.tsx` | `sidebarBotStatus` returns `running` beside upstream's `failed`; the row, tile, rail card, chat header and panel hero faces read `running`. |
 | `src/components/SidebarRailCard.tsx` | The hover card says "Ran into a problem" in red for a bot whose last turn failed. |
 | `src/lib/sidebar-layout.ts` | `newestBotsFirst`. |
+| `src/components/sidebar-preview.ts` | `botReactionPreview` (`src/lib/reaction-preview.ts`) before upstream's line in `lastLine` and `groupPreview`: while a bot's reaction to the person's newest line is the last thing that happened, the row reads "Mira reacted 👍 to “okay thanks”". The iOS home does the same in `reactionPreview` |
 | `src/components/SidebarTiles.tsx` | The pinned and chief tiles draw the name as plain text, like the bot row. |
 | `src/components/SidebarBotMenu.tsx` | The bot menu has no Rename item. |
 | `src/components/SidebarBotDrag.tsx` | `allowed` refuses a move inside the bot's own list; the row and zone drag-over show no line for one; `step` goes through `allowed`. |
