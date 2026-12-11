@@ -134,4 +134,17 @@ final class RosterPreviewTests: XCTestCase {
             XCTAssertEqual(rosterPreview(messages, detail: detail), "Your PR is #212")
         }
     }
+
+    func testABotsReactionToThePersonsNewestLineIsThePreviewUntilTheNextMessage() throws {
+        let json = """
+        {"id":"u1","role":"user","kind":"text","at":2,"text":"okay thanks","reactions":[{"emoji":"👍","by":"mira-id","name":"Mira","at":3}]}
+        """
+        let thanks = try JSONDecoder().decode(Message.self, from: Data(json.utf8))
+        XCTAssertEqual(rosterPreview([text("b1", "Booked it."), thanks, activity("a1", "react"), digest("d1")], detail: .hidden),
+                       "Mira reacted 👍 to “okay thanks”")
+        XCTAssertEqual(rosterPreview([thanks, text("b2", "Anything else?", at: 4)], detail: .hidden), "Anything else?")
+        var own = thanks
+        own.reactions = [Reaction(emoji: "❤️", by: "user")]
+        XCTAssertEqual(rosterPreview([own], detail: .hidden), "okay thanks")
+    }
 }

@@ -217,6 +217,8 @@ public struct PeerAsk: Codable, Hashable, Sendable {
 public struct Reaction: Codable, Hashable, Sendable {
     public var emoji: String
     public var by: String
+    public var name: String?
+    public var at: Double?
 }
 
 public struct CommChip: Codable, Hashable, Sendable {

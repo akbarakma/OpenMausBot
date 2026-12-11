@@ -164,6 +164,7 @@ public func rosterPreview(_ messages: [Message], detail: ActivityDetail) -> Stri
     // under a chat's name: it follows every reply, so it would be the
     // preview of every chat and say nothing about any of them.
     let messages = messages.filter { $0.kind != .digest }
+    if let reacted = reactionPreview(messages) { return reacted }
     guard let last = transcriptRows(messages, detail: detail).last else { return "" }
     switch last {
     case let .message(message):
@@ -174,6 +175,19 @@ public func rosterPreview(_ messages: [Message], detail: ActivityDetail) -> Stri
     case let .assistantTurn(turn):
         return turn.label
     }
+}
+
+/// "Mira reacted 👍 to “okay thanks”", while someone else's reaction to the
+/// person's newest line is the last thing that happened besides steps.
+func reactionPreview(_ messages: [Message]) -> String? {
+    guard let newest = messages.last(where: { $0.kind != .activity && $0.kind != .screen }),
+          newest.role == .user, let text = newest.text, !text.isEmpty,
+          let reaction = (newest.reactions ?? []).filter({ $0.by != "user" && $0.name != nil })
+            .max(by: { ($0.at ?? 0) < ($1.at ?? 0) }),
+          let name = reaction.name else { return nil }
+    let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    let excerpt = line.count > 60 ? String(line.prefix(59)) + "…" : line
+    return "\(name) reacted \(reaction.emoji) to “\(excerpt)”"
 }
 
 /// What a single message reads as in a roster row.

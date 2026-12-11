@@ -2456,6 +2456,9 @@ struct MessageRow: View, Equatable {
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .tint(group.mine ? Color.accentColor : Color.secondary)
+                .contextMenu {
+                    ForEach(group.names, id: \.self) { Text("\($0) reacted \(group.emoji)") }
+                }
             }
         }
     }
@@ -2631,9 +2634,12 @@ struct MessageRow: View, Equatable {
         }
     }
 
-    private func reactionGroups(_ reactions: [Reaction]) -> [(emoji: String, count: Int, mine: Bool)] {
+    private func reactionGroups(_ reactions: [Reaction]) -> [(emoji: String, count: Int, mine: Bool, names: [String])] {
         Dictionary(grouping: reactions, by: \.emoji)
-            .map { (emoji: $0.key, count: $0.value.count, mine: $0.value.contains { $0.by == "user" }) }
+            .map { group in
+                (emoji: group.key, count: group.value.count, mine: group.value.contains { $0.by == "user" },
+                 names: group.value.map { $0.by == "user" ? "You" : $0.name ?? "Someone" })
+            }
             .sorted { $0.emoji < $1.emoji }
     }
 }
