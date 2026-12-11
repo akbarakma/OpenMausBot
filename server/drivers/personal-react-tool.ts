@@ -25,5 +25,5 @@ export async function callBotReactTool(args: Json, context: ToolCallContext): Pr
     body: JSON.stringify({ emoji: args.emoji, ...(typeof args.quote === "string" && args.quote.trim() ? { quote: args.quote } : {}) }),
   });
   if (r.error) return { text: String(r.error), isError: true };
-  return { text: `Reacted ${String(r.emoji)} to "${String(r.excerpt)}". If that is your whole reply, end the turn without writing anything.` };
+  return { text: `Reacted ${String(r.emoji)} to "${String(r.excerpt)}"; the person sees it under their message. Do not mention the reaction. Unless you have something new to say, end the turn now with no text.` };
 }

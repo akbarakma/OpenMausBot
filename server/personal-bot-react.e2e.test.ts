@@ -31,7 +31,7 @@ it("lets a bot with one chat react to the person's message instead of writing an
     await expect.poll(() => Boolean(turn("THANKS")), { timeout: 30_000 }).toBe(true);
     const thanks = turn("THANKS");
     expect(JSON.stringify(thanks.evidence[0])).toContain("\"react\"");
-    expect(thanks.system).toContain("react to it with the react tool and write nothing");
+    expect(thanks.system).toContain("call react instead and end the turn with no text");
     await expect.poll(async () => (await messages()).find((message) => message.text === "okay thanks")?.reactions, { timeout: 10_000 })
       .toEqual([{ emoji: "👍", by: mira.id, name: "Mira", at: expect.any(Number) }]);
     await expect.poll(async () => ((await api("/api/notifications", undefined, "GET")).notifications ?? []).map((note: any) => note.body), { timeout: 10_000 })
