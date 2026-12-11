@@ -39,7 +39,7 @@ export interface Automation {
   noStartStreak?: number;
 }
 
-const runTime = (run: RoutineRun) => run.startedAt ?? run.scheduledFor ?? run.createdAt;
+export const runTime = (run: RoutineRun) => run.startedAt ?? run.scheduledFor ?? run.createdAt;
 const newestFirst = (left: RoutineRun, right: RoutineRun) => runTime(right) - runTime(left);
 
 /** With `bots`, an automation whose bot no longer exists is left out: it can never run, so it is never shown. */

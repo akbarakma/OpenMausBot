@@ -1264,6 +1264,18 @@ describe("the drill-in pages", () => {
     expect(failed.html).not.toContain("Nothing runs on its own yet.");
   });
 
+  it("moves finished one-time routines into a Finished card without a switch, newest three first", () => {
+    const once = (id: string, at: number) => routine({ id, name: `Reminder ${id}`, enabled: false, schedule: { type: "once", at }, nextRunAt: null });
+    fixture.storeState.routines = [routine(), once("a", 1_000), once("b", 4_000), once("c", 3_000), once("d", 2_000)];
+    const rendered = body("routines");
+    expect(rendered.html).toContain("Finished</span> · Ran once");
+    expect(switches(rendered.html)).toBe(1);
+    const finished = rendered.nodes.filter((node) => node.props["data-automation-finished"] === true);
+    expect(finished.map((node) => String(node.key).split("$").at(-1))).toEqual(["b", "c", "d"]);
+    expect(rendered.html).not.toContain("Reminder a");
+    expect(find(rendered, "data-panel-link", "older-automations")).toBeTruthy();
+  });
+
   it("holds every switch while one automation is being turned on or off", () => {
     fixture.storeState.routines = [routine(), routine({ id: "r2", name: "Evening brief" })];
     let release = () => {};

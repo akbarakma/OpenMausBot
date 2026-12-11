@@ -270,7 +270,9 @@ the same state, motion beat and working ring.
 | `src/App.tsx` | Calls `useSimpleSidePanel`; draws `SimpleBrowserWindow`; hides the popup and Activity panel it redirects; upstream's `useRememberedSidePanel` runs only in Advanced or a remote client, because in Simple it could reopen the full-window browser at launch and the bot panel keeps its own memory |
 | `src/components/BotSettingsDialog.tsx` | Simple panel: Escape does not close it, ✕ records the close, a quiet reopen leaves focus alone |
 | `src/lib/guided-tour.ts` | Simple tour steps never open the computer |
-| `src/components/bot-panel/AutomationsPage.tsx` | New: `useBotAutomations` and the grouped Automations page |
+| `src/components/bot-panel/AutomationsPage.tsx` | New: `useBotAutomations` and the grouped Automations page. A finished one-time automation leaves its group for a "Finished · Ran once" card, newest 3 first and the rest behind "Show older", with no bell and no switch |
+| `src/components/automations/AutomationPanel.tsx` | The status sits in a tinted strip; the instructions sit in a box under an "Instructions" heading and fold after 6 lines with "Show all"; Recent runs is a bordered table with a fixed date column and a chevron on a run that opens; the actions fill a 2×2 grid, with Run now across both columns when there is no Pause |
+| `src/lib/automations.ts` | `runTime` is exported for the Finished card |
 | `src/components/bot-panel/Conversations.tsx` | No New conversation button; a "Conversations" `CardLabel` with a 36px search button; renders nothing with one conversation. `PanelHome` no longer draws it |
 | `src/components/bot-panel/PanelHero.tsx` | Avatar takes its props from `useBotFace`, with `hops` while it is on screen; no `activeState` prop |
 | `src/components/bot-panel/HeavyBotRow.tsx` | The bare row, with no card, so it sits inside the What {name} knows card |

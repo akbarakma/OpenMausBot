@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Check, Copy, Pause, Pencil, Play, RotateCw, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, ChevronRight, Copy, Pause, Pencil, Play, RotateCw, Trash2, X } from "lucide-react";
 
 import { automationStatus, automationSubtitle, capital, lastReceived, lastWhen, runLine, STATUS_WORD, webhookCalls, type Automation } from "@/lib/automations";
 import { cn } from "@/lib/cn";
@@ -13,7 +13,31 @@ import { useAllAutomationActions } from "./app-actions";
 import { FixButton, StatusMark } from "./parts";
 
 const RECENT = 5;
-const BUTTON = "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium disabled:opacity-50";
+const BUTTON = "flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
+const HEADING = "mb-2 text-[12px] font-semibold uppercase tracking-wider text-ink-tertiary";
+
+function Instructions({ text }: { text: string }) {
+  const body = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (element && !open) setLong(element.scrollHeight > element.clientHeight + 1);
+  }, [text, open]);
+  return (
+    <section>
+      <h3 className={HEADING}>{t("automations.panel.instructions")}</h3>
+      <div className="rounded-lg bg-ink/[0.04] px-3 py-2.5">
+        <p ref={body} data-testid="automation-instructions" className={cn("whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink", !open && "line-clamp-6")}>{text}</p>
+        {(long || open) && (
+          <button type="button" aria-expanded={open} onClick={() => setOpen((shown) => !shown)} className="mt-1.5 text-[12px] font-medium text-ink-secondary hover:text-ink">
+            {t(open ? "automations.panel.showLess" : "automations.panel.showAll")}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
 
 /** One automation, simply: its sentence, its status, the last five runs plus any failure not yet seen, and what can be done to it. */
 export function AutomationPanel({ automation, sentence, onClose, onEdit, onDeleted }: {
@@ -62,7 +86,7 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
       </div>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-        <div className="flex flex-wrap items-center gap-2 text-[13px]" data-automation-status={status.state}>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-ink/[0.04] px-3 py-2 text-[13px]" data-automation-status={status.state}>
           <StatusMark status={status} />
           <span className={cn("font-medium", status.state === "needs-you" ? "text-warning" : "text-ink")}>{statusWord}</span>
           {reason && <span className="min-w-0 text-ink-secondary">{reason}</span>}
@@ -118,23 +142,24 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
           </section>
         )}
 
-        {name && instructions && <p data-testid="automation-instructions" className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">{instructions}</p>}
+        {name && instructions && <Instructions text={instructions} />}
 
         {automation.appTrigger && <AppEventsSection trigger={automation.appTrigger} />}
 
         <section>
-          <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wider text-ink-tertiary">{t("automations.panel.recent")}</h3>
+          <h3 className={HEADING}>{t("automations.panel.recent")}</h3>
           {automation.runs.length === 0
             ? <p className="text-[13px] text-ink-secondary">{t("automations.panel.noRuns")}</p>
-            : <ul className="space-y-1">{visibleRuns.map((run) => {
+            : <ul className="divide-y divide-ink/[0.06] overflow-hidden rounded-lg border border-ink/[0.08]">{visibleRuns.map((run) => {
               const line = runLine(run);
               return (
                 <li key={run.id}>
                   <button type="button" disabled={!run.threadId} onClick={() => actions.openRun(automation, run)} title={run.threadId ? t("automations.panel.open") : undefined}
-                    className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-raised disabled:hover:bg-transparent">
-                    <span className="shrink-0 text-ink-secondary">{line.when}</span>
-                    <span className={cn("shrink-0 font-semibold", line.mark === "✓" ? "text-success" : line.mark === "✗" ? "text-danger" : "text-warning")}>{line.mark}</span>
-                    <span className="min-w-0 truncate text-ink">{line.text}</span>
+                    className="grid w-full grid-cols-[6.5rem_1rem_minmax(0,1fr)_14px] items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-raised disabled:cursor-default disabled:hover:bg-transparent">
+                    <span className="truncate tabular-nums text-ink-secondary">{line.when}</span>
+                    <span className={cn("text-center font-semibold", line.mark === "✓" ? "text-success" : line.mark === "✗" ? "text-danger" : "text-warning")}>{line.mark}</span>
+                    <span className="truncate text-ink">{line.text}</span>
+                    {run.threadId ? <ChevronRight size={14} aria-hidden="true" className="text-ink-tertiary rtl:-scale-x-100" /> : <span />}
                   </button>
                 </li>
               );
@@ -144,10 +169,10 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
       </div>
 
       <div className="grid grid-cols-2 gap-2 border-t border-hairline/40 px-5 py-3.5">
-        <button type="button" disabled={Boolean(actions.busy)} onClick={() => void actions.runNow(automation)} className={cn(BUTTON, "bg-accent text-accent-ink hover:brightness-110")}><Play size={14} />{actions.busy === `run:${automation.id}` ? t("automations.starting") : t("automations.runNow")}</button>
+        <button type="button" disabled={Boolean(actions.busy)} onClick={() => void actions.runNow(automation)} className={cn(BUTTON, "bg-accent text-accent-ink hover:brightness-110", status.state === "done" && "col-span-2")}><Play size={14} />{actions.busy === `run:${automation.id}` ? t("automations.starting") : t("automations.runNow")}</button>
         {status.state !== "done" && <button type="button" disabled={Boolean(actions.busy)} onClick={() => void actions.toggle(automation)} className={cn(BUTTON, "border border-hairline/50 bg-control text-ink hover:bg-raised-hover")}>{automation.enabled ? <Pause size={14} /> : <Play size={14} />}{automation.enabled ? t("automations.pause") : t("automations.resume")}</button>}
-        <button type="button" onClick={onEdit} className={cn(BUTTON, "text-ink hover:bg-raised")}><Pencil size={14} />{t("automations.edit")}</button>
-        <button type="button" disabled={Boolean(actions.busy)} onClick={() => void actions.remove(automation, t("automations.deleteConfirm", { sentence })).then((gone) => { if (gone) onDeleted(); })} className={cn(BUTTON, "text-danger hover:bg-danger/10")}><Trash2 size={14} />{t("automations.delete")}</button>
+        <button type="button" onClick={onEdit} className={cn(BUTTON, "border border-hairline/50 text-ink hover:bg-raised")}><Pencil size={14} />{t("automations.edit")}</button>
+        <button type="button" disabled={Boolean(actions.busy)} onClick={() => void actions.remove(automation, t("automations.deleteConfirm", { sentence })).then((gone) => { if (gone) onDeleted(); })} className={cn(BUTTON, "border border-danger/30 text-danger hover:bg-danger/10")}><Trash2 size={14} />{t("automations.delete")}</button>
       </div>
     </aside>
   );

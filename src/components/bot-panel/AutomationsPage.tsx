@@ -1,8 +1,8 @@
-import { useMemo } from "react";
-import { ArrowUpRight, Bell, BellOff, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowUpRight, Bell, BellOff, ChevronDown, ChevronUp, Plus } from "lucide-react";
 
 import { useAppTriggers } from "@/lib/app-triggers";
-import { automationsFrom, automationStatus, orderAutomations, statusLine, type Automation, type AutomationKind } from "@/lib/automations";
+import { automationsFrom, automationStatus, capital, lastWhen, latestRun, orderAutomations, runTime, statusLine, type Automation, type AutomationKind } from "@/lib/automations";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { muteInboxAutomation, useInboxView } from "@/state/inbox";
@@ -31,68 +31,100 @@ export function useBotAutomations(botId: string): { automations: Automation[]; l
   return { automations, loading: state.routinesLoadState === "loading" || (!remoteClient && !appTriggers.loaded) };
 }
 
+const FINISHED_SHOWN = 3;
+
+const finishedAt = (automation: Automation) => {
+  const run = latestRun(automation);
+  return run ? runTime(run) : automation.schedule && "at" in automation.schedule ? automation.schedule.at ?? 0 : 0;
+};
+
+function automationRow(automation: Automation, { bot, actions, muted, dispatch }: {
+  bot: PageContext["bot"];
+  actions: ReturnType<typeof useAllAutomationActions>;
+  muted: readonly string[] | undefined;
+  dispatch: ReturnType<typeof useStore>["dispatch"];
+}) {
+  const status = automationStatus(automation);
+  const finished = status.state === "done";
+  const name = automation.name.trim() || t("automations.title");
+  const quiet = muted?.includes(automation.id) === true;
+  const run = finished ? latestRun(automation) : undefined;
+  const hint = status.state === "needs-you" ? t("automations.needsYou", { reason: status.reason ?? "" })
+    : run ? capital(t("automations.lastRan", { when: lastWhen(runTime(run)) })) : statusLine(automation);
+  return (
+    <div key={automation.id} className={openRowCls} data-automation-finished={finished || undefined}>
+      <button
+        type="button"
+        data-panel-open={automation.id}
+        title={`${name}\n${hint}`}
+        onClick={() => dispatch({ type: "showRoutines", view: "list", routineId: automation.id })}
+        className={openRowButtonCls}
+      >
+        <StatusMark status={status} />
+        <RowText
+          title={<span className={cn("block truncate", finished && "text-ink-secondary")}>{name}</span>}
+          hint={<span className="block truncate">{hint}</span>}
+        />
+      </button>
+      {muted && !finished && (
+        <button
+          type="button"
+          data-panel-inbox-mute={automation.id}
+          aria-pressed={quiet}
+          aria-label={t(quiet ? "botPanel.automations.unmuteInInbox" : "botPanel.automations.muteInInbox", { name })}
+          title={t(quiet ? "botPanel.automations.unmuteInInbox" : "botPanel.automations.muteInInbox", { name })}
+          onClick={() => void muteInboxAutomation(automation.id, !quiet)}
+          className={cn("relative z-[1] flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors after:absolute after:-inset-1.5",
+            quiet ? "bg-ink/[0.08] text-ink-secondary hover:bg-ink/[0.12] hover:text-ink" : "text-ink-tertiary hover:bg-ink/[0.06] hover:text-ink")}
+        >
+          {quiet ? <BellOff size={14} aria-hidden="true" /> : <Bell size={14} aria-hidden="true" />}
+        </button>
+      )}
+      {!finished && (
+        <BotSwitch
+          color={bot.color}
+          checked={automation.enabled}
+          disabled={Boolean(actions.busy)}
+          aria-label={t("automations.toggle", { name: automation.name })}
+          onClick={() => void actions.toggle(automation)}
+        />
+      )}
+    </div>
+  );
+}
+
 export function AutomationsPage({ bot }: PageContext) {
   const { state, dispatch } = useStore();
   const actions = useAllAutomationActions();
   const { automations, loading } = useBotAutomations(bot.id);
   const muted = useInboxView()?.mutedAutomations;
+  const [olderShown, setOlderShown] = useState(false);
+  const finished = automations.filter((automation) => automationStatus(automation).state === "done")
+    .sort((left, right) => finishedAt(right) - finishedAt(left));
+  const live = automations.filter((automation) => !finished.includes(automation));
+  const row = { bot, actions, muted, dispatch };
 
   return (
     <>
       {GROUPS.map(({ kind, title, hint }) => {
-        const items = automations.filter((automation) => automation.kind === kind);
+        const items = live.filter((automation) => automation.kind === kind);
         if (items.length === 0) return null;
         return (
           <Card key={kind} anchor={`automations-${kind}`} label={<><span className="font-medium text-ink">{t(title)}</span> · {t(hint)}</>}>
-            {items.map((automation) => {
-              const status = automationStatus(automation);
-              const name = automation.name.trim() || t("automations.title");
-              const quiet = muted?.includes(automation.id) === true;
-              const hint = status.state === "needs-you" ? t("automations.needsYou", { reason: status.reason ?? "" }) : statusLine(automation);
-              return (
-                <div key={automation.id} className={openRowCls}>
-                  <button
-                    type="button"
-                    data-panel-open={automation.id}
-                    title={`${name}\n${hint}`}
-                    onClick={() => dispatch({ type: "showRoutines", view: "list", routineId: automation.id })}
-                    className={openRowButtonCls}
-                  >
-                    <StatusMark status={status} />
-                    <RowText
-                      title={<span className="block truncate">{name}</span>}
-                      hint={<span className="block truncate">{hint}</span>}
-                    />
-                  </button>
-                  {muted && (
-                    <button
-                      type="button"
-                      data-panel-inbox-mute={automation.id}
-                      aria-pressed={quiet}
-                      aria-label={t(quiet ? "botPanel.automations.unmuteInInbox" : "botPanel.automations.muteInInbox", { name })}
-                      title={t(quiet ? "botPanel.automations.unmuteInInbox" : "botPanel.automations.muteInInbox", { name })}
-                      onClick={() => void muteInboxAutomation(automation.id, !quiet)}
-                      className={cn("relative z-[1] flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors after:absolute after:-inset-1.5",
-                        quiet ? "bg-ink/[0.08] text-ink-secondary hover:bg-ink/[0.12] hover:text-ink" : "text-ink-tertiary hover:bg-ink/[0.06] hover:text-ink")}
-                    >
-                      {quiet ? <BellOff size={14} aria-hidden="true" /> : <Bell size={14} aria-hidden="true" />}
-                    </button>
-                  )}
-                  {status.state !== "done" && (
-                    <BotSwitch
-                      color={bot.color}
-                      checked={automation.enabled}
-                      disabled={Boolean(actions.busy)}
-                      aria-label={t("automations.toggle", { name: automation.name })}
-                      onClick={() => void actions.toggle(automation)}
-                    />
-                  )}
-                </div>
-              );
-            })}
+            {items.map((automation) => automationRow(automation, row))}
           </Card>
         );
       })}
+      {finished.length > 0 && (
+        <Card anchor="automations-finished" label={<><span className="font-medium text-ink">{t("botPanel.automations.finished")}</span> · {t("botPanel.automations.ranOnce")}</>}>
+          {(olderShown ? finished : finished.slice(0, FINISHED_SHOWN)).map((automation) => automationRow(automation, row))}
+          {finished.length > FINISHED_SHOWN && (
+            <LinkRow data-panel-link="older-automations" icon={olderShown ? ChevronUp : ChevronDown} onClick={() => setOlderShown((shown) => !shown)}>
+              {t(olderShown ? "botPanel.automations.showFewer" : "botPanel.automations.showOlder")}
+            </LinkRow>
+          )}
+        </Card>
+      )}
       {state.routinesLoadState === "error" && <Card><NoteRow tone="warn">{t("routines.loadError")}</NoteRow></Card>}
       {automations.length === 0 && state.routinesLoadState !== "error" && (
         <Card><NoteRow>{loading ? t("common.checking") : t("botPanel.automations.empty")}</NoteRow></Card>
