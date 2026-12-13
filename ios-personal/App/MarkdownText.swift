@@ -233,7 +233,7 @@ struct MarkdownText: View {
             cell(table, row: row, column: column, width: width, tail: tail, identifier: scrollIdentifier)
         }
         .fullScreenCover(item: $expandedTable) { shown in
-            ExpandedTable {
+            ExpandedTable(table: shown) {
                 TableCard(
                     widths: columnWidths(shown, live: false).map { min($0, Self.expandedCellCap) },
                     rows: shown.rows.count + 1, scrollIdentifier: nil, expand: nil, vertical: true
@@ -375,9 +375,9 @@ extension MarkdownTable: @retroactive Identifiable {
     public var id: Int { hashValue }
 }
 
-/// A table in a bordered card. Cells wrap at a capped width; the first
-/// column stays put while the rest scroll sideways, and a footer offers the
-/// full-screen view when columns are out of sight.
+/// A table in a bordered card. Cells wrap at a capped width, every column
+/// scrolls together, and a footer offers the full-screen view when columns
+/// are out of sight.
 private struct TableCard<Cell: View>: View {
     let widths: [CGFloat]
     let rows: Int
@@ -386,24 +386,29 @@ private struct TableCard<Cell: View>: View {
     var vertical = false
     @ViewBuilder let cell: (_ row: Int, _ column: Int, _ width: CGFloat) -> Cell
 
-    @State private var scrollX: CGFloat = 0
+    @State private var scroll: CGPoint = .zero
     @State private var visibleWidth: CGFloat = 0
 
     private static var padding: CGFloat { 10 }
+    private static var fade: CGFloat { 36 }
 
     var body: some View {
         let ends = widths.reduce(into: [CGFloat]()) { $0.append(($0.last ?? 0) + $1 + Self.padding * 2) }
         let overflows = visibleWidth > 0 && (ends.last ?? 0) > visibleWidth + 1
-        let hidden = ends.filter { $0 > scrollX + visibleWidth + 1 }.count
+        let hidden = ends.filter { $0 > scroll.x + visibleWidth + 1 }.count
         VStack(spacing: 0) {
             ScrollView(vertical ? [.horizontal, .vertical] : .horizontal, showsIndicators: vertical) {
                 grid
             }
             .defaultScrollAnchor(.topLeading)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.contentInsets.leading } action: { _, x in
-                scrollX = x
+            .onScrollGeometryChange(for: CGPoint.self) {
+                CGPoint(x: $0.contentOffset.x + $0.contentInsets.leading, y: $0.contentOffset.y + $0.contentInsets.top)
+            } action: { _, point in
+                scroll = point
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { visibleWidth = $0 }
+            // Full screen shows scroll bars instead; a mask there would also fade the vertical one.
+            .mask { trailingFade(!vertical && hidden > 0) }
             .background(alignment: .topLeading) {
                 if let scrollIdentifier {
                     Color.white.opacity(0.001)
@@ -432,6 +437,7 @@ private struct TableCard<Cell: View>: View {
                 .accessibilityIdentifier("table-expand")
             }
         }
+        .frame(maxWidth: vertical ? nil : ends.last, alignment: .leading)
         .background(BubbleColor.theirs)
         .clipShape(RoundedRectangle(cornerRadius: vertical ? 0 : 12))
         .overlay {
@@ -439,35 +445,51 @@ private struct TableCard<Cell: View>: View {
         }
     }
 
+    private func trailingFade(_ on: Bool) -> some View {
+        HStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, on ? .clear : .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: Self.fade)
+                .animation(.easeOut(duration: 0.12), value: on)
+        }
+    }
+
     private var grid: some View {
         Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
             ForEach(0..<rows, id: \.self) { row in
-                if row > 0 { Divider() }
+                if row > 1 { Divider() }
                 GridRow {
                     ForEach(widths.indices, id: \.self) { column in
-                        cell(row, column, widths[column])
+                        let padded = cell(row, column, widths[column])
                             .padding(.horizontal, Self.padding)
                             .padding(.vertical, 8)
                             .frame(maxHeight: .infinity, alignment: .topLeading)
-                            .background {
-                                ZStack {
-                                    BubbleColor.theirs
-                                    if row == 0 { Color.primary.opacity(0.07) }
+                        if row == 0 {
+                            padded
+                                .background {
+                                    ZStack {
+                                        BubbleColor.theirs
+                                        Color.primary.opacity(0.07)
+                                    }
                                 }
-                            }
-                            .offset(x: column == 0 ? max(0, scrollX) : 0)
-                            .zIndex(column == 0 ? 1 : 0)
+                                .overlay(alignment: .bottom) { Divider() }
+                                .offset(y: vertical ? max(0, scroll.y) : 0)
+                                .zIndex(1)
+                        } else {
+                            padded
+                        }
                     }
                 }
             }
         }
-        // Rows take their tallest cell's height; the cells' maxHeight only fills that row, so the first column's
-        // backing covers what scrolls under it.
+        // Rows take their tallest cell's height; the cells' maxHeight only fills that row, so the header's fill
+        // covers its whole row.
         .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 private struct ExpandedTable<Content: View>: View {
+    let table: MarkdownTable
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
 
@@ -479,6 +501,19 @@ private struct ExpandedTable<Content: View>: View {
                 .navigationTitle("Table")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            Button("Copy", systemImage: "doc.on.doc") {
+                                PlatformBridge.copyToPasteboard(table.tabSeparated)
+                            }
+                            Button("Copy as Markdown", systemImage: "doc.text") {
+                                PlatformBridge.copyToPasteboard(table.markdown)
+                            }
+                        } label: {
+                            Label("Copy", systemImage: "doc.on.doc")
+                        }
+                        .accessibilityIdentifier("table-copy")
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
                     }

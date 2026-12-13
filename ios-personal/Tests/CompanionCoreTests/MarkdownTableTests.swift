@@ -256,4 +256,28 @@ final class MarkdownTableTests: XCTestCase {
             )),
         ])
     }
+
+    func testCopiedMarkdownParsesBackToTheSameTable() {
+        let sources = [
+            "| A | B | C |\n| :--- | ---: | :---: |\n| **1** | [two](https://x.y) | 3 |",
+            "| A \\| B | `a|b` | C |\n| --- | --- | --- |\n| x \\\\\\| y | `p\\|q` | z\\ |",
+            "| A | B |\n| --- | --- |\n| 1 | 2 | 3 |\n| | 5 |",
+        ]
+        for source in sources {
+            guard case let .table(table)? = Markdown.blocks(source).first else {
+                XCTFail("not a table: \(source.debugDescription)")
+                continue
+            }
+            XCTAssertEqual(Markdown.blocks(table.markdown), [.table(table)], table.markdown)
+        }
+    }
+
+    func testTabSeparatedDropsInlineMarkup() {
+        let table = MarkdownTable(
+            headers: ["Model", "Shop"],
+            alignments: [.leading, .leading],
+            rows: [["**Sony** E9", "[Official](https://x.y)\tJakarta"]]
+        )
+        XCTAssertEqual(table.tabSeparated, "Model\tShop\nSony E9\tOfficial Jakarta")
+    }
 }

@@ -17,6 +17,54 @@ public struct MarkdownTable: Hashable, Sendable {
     public var rows: [[String]]
 }
 
+extension MarkdownTable {
+    public var markdown: String {
+        let delimiters = alignments.map { alignment in
+            switch alignment {
+            case .leading: "---"
+            case .trailing: "---:"
+            case .center: ":---:"
+            }
+        }
+        return ([headers, delimiters] + rows)
+            .map { "| " + $0.map(Self.escapingPipes).joined(separator: " | ") + " |" }
+            .joined(separator: "\n")
+    }
+
+    /// Tabs rather than commas, so Numbers and Sheets paste it as cells.
+    public var tabSeparated: String {
+        ([headers] + rows).map { row in
+            row.map { cell in
+                let plain = (try? AttributedString(
+                    markdown: cell,
+                    options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+                )).map { String($0.characters) } ?? cell
+                return plain.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
+            }.joined(separator: "\t")
+        }.joined(separator: "\n")
+    }
+
+    /// The inverse of `Markdown.cells`: a pipe outside a code span needs its escape back.
+    private static func escapingPipes(_ cell: String) -> String {
+        var out = ""
+        var escaped = false
+        var inCode = false
+        for character in cell {
+            if escaped {
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "`" {
+                inCode.toggle()
+            } else if character == "|" && !inCode {
+                out.append("\\")
+            }
+            out.append(character)
+        }
+        return out
+    }
+}
+
 public enum MarkdownBlock: Equatable, Sendable {
     case paragraph(String)
     /// `indent` is nesting depth, 0 for a top-level item.
