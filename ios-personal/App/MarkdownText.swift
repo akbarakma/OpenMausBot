@@ -182,6 +182,7 @@ struct MarkdownText: View {
                         .font(.system(size: 14, design: .monospaced))
                         .textSelection(.enabled)
                 }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -400,6 +401,7 @@ private struct TableCard<Cell: View>: View {
             ScrollView(vertical ? [.horizontal, .vertical] : .horizontal, showsIndicators: vertical) {
                 grid
             }
+            .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
             .defaultScrollAnchor(.topLeading)
             .onScrollGeometryChange(for: CGPoint.self) {
                 CGPoint(x: $0.contentOffset.x + $0.contentInsets.leading, y: $0.contentOffset.y + $0.contentInsets.top)
