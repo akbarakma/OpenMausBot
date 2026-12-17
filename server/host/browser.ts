@@ -13,6 +13,7 @@ import { BrowserRuntime, TransportError, attachesToChrome, browserRuntimeEnv, fo
 import { RelayTimeout, relay, relayCommand, relayInput } from "../browser-relay.ts";
 import { browserSteps } from "../browser-steps.ts";
 import { BrowserLive } from "../browser-live.ts";
+import { personalHoldLimits } from "../personal-browser-hold.ts";
 import { devToolsUrlWhileWorking } from "../personal-browser-stream.ts";
 import { browserEgress, type EgressSetup } from "../browser/egress/registry.ts";
 import { releaseEndedGates } from "../browser/egress/release-ended.ts";
@@ -153,7 +154,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   const browserBox = deps.browserBox;
   const boxed = Boolean(browserBox?.(LAUNCHER_SECCOMP_FD, []));
   if (browserBox) chromeLauncher.boxWith(() => browserBox(LAUNCHER_SECCOMP_FD, []));
-  const agentBrowserLive = new BrowserLive({ runtime: agentBrowserRuntime, devTools: {
+  const agentBrowserLive = new BrowserLive({ runtime: agentBrowserRuntime, holdLimits: personalHoldLimits(), devTools: {
     url: async (port) => devToolsUrlWhileWorking(port) ?? relay(port, { action: "cdp_url" }, { timeoutMs: 5_000, maxBytes: 65_536 }).then((answer) => answer.data?.cdpUrl),
   } });
   const host: HostKind = DESKTOP_MANAGED ? "desktop" : CLOUD_HOME || existsSync("/.dockerenv") ? "container" : "server";

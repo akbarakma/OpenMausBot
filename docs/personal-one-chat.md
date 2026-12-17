@@ -205,6 +205,7 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/drivers/session-idle.ts` | `oneChatIdleMs` in `engineIdleMs` where memory is not rationed: a chat a person saw in the last 30 minutes keeps its idle engine 60 minutes, and other threads 30 s |
 | `server/browser-live.ts` | `streamPortWhileWorking` in `connect`, after `launchReady` and before the status check |
 | `server/host/browser.ts` | `devToolsUrlWhileWorking(port)` before the `cdp_url` relay in the live view's `devTools.url` |
+| `server/host/browser.ts` | `holdLimits: personalHoldLimits()` from `server/personal-browser-hold.ts` in the `BrowserLive` options: a hold whose last view dropped, such as a phone in the background, lasts until the 5-minute idle limit instead of 2 minutes |
 | `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient` |
 | `server/host/warm-summary-host.ts` | `createRestWarmSummary(…)` in place of `createWarmSummary` |
 | `server/host/warm-summary-host.ts` | `forgetContextReading` after `setHandedMessages` in `native` and after a fold that wrote a summary; `oneChatOn()` joins `askedByPerson` for the compaction row |

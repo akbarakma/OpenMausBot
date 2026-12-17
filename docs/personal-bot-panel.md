@@ -196,7 +196,7 @@ and never sends one. Opening a view starts an asleep browser, so the card
 connects only while the bot works. It disconnects while the full window is
 open or the app is hidden. The Simple guided tour no longer opens the computer.
 If the person still holds the browser when the full window closes, the card
-stays away for 2 minutes (`useHoldGrace`). The server hands a hold back 2
+stays away for 5 minutes (`useHoldGrace`). The server hands a hold back 5
 minutes after the person's last view closes, and any view of theirs that opens
 stops that clock, the card's too, which would leave only the 5-minute idle
 limit.

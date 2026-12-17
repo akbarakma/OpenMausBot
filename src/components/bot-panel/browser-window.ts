@@ -38,10 +38,10 @@ export function useBrowserWindow(): BrowserWindowRequest | null {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
-// The server hands a person's hold back to the bot 2 minutes after their last view of its browser closes
-// (HOLD_LIMITS.graceMs in server/browser/hold.ts), and any view of theirs that opens stops that clock, the watch-only
-// card's too. So the card stays away from a browser the person still held when they closed the window.
-export const HOLD_GRACE_MS = 2 * 60_000;
+// The server hands a person's hold back to the bot 5 minutes after their last view of its browser closes
+// (personalHoldLimits in server/personal-browser-hold.ts), and any view of theirs that opens stops that clock, the
+// watch-only card's too. So the card stays away from a browser the person still held when they closed the window.
+export const HOLD_GRACE_MS = 5 * 60_000;
 const graceEnds = new Map<string, number>();
 
 /** The full window closed; `held` when the person still held the bot's browser. */
