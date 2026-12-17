@@ -11,6 +11,7 @@ import { DialogWatch, localDevToolsUrl } from "./browser-dialogs.ts";
 import type { Cdp, CdpListeners } from "./browser-sites.ts";
 import { relay } from "./browser-relay.ts";
 import { HOLD_LIMITS, HoldClock, type HoldLimits } from "./browser/hold.ts";
+import { hostShortcutModifiers } from "./personal-browser-keys.ts";
 import { streamPortWhileWorking } from "./personal-browser-stream.ts";
 import { BROWSER_HELD_ELSEWHERE } from "../shared/browser-held.ts";
 
@@ -667,6 +668,7 @@ export class BrowserLive {
     if (!viewer.port) throw new BrowserLiveError("The browser stream is not connected.", 409);
     let command: ObjectValue;
     const { type, eventType, ...fields } = message;
+    if (type === "input_keyboard") fields.modifiers = hostShortcutModifiers(fields.key, fields.modifiers);
     const key = String(fields.code || fields.key);
     const shortcut = Number(fields.modifiers) > 0 && !["Alt", "Control", "Meta", "Shift"].includes(String(fields.key))
       && !(fields.modifiers === 8 && text(fields.key, 64) && [...fields.key].length === 1);
