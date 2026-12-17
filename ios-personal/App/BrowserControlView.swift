@@ -27,10 +27,18 @@ final class BrowserControlModel: ObservableObject {
     /// failure the first hands-on test hit after the grant was switched on.
     @Published var streamEnded = false
     @Published var changingControl = false
+    /// A take that has not been granted yet: the bot is finishing its step.
+    @Published private(set) var takeIsSlow = false
+    /// The server holds the view until the bot's command lets go of the browser.
+    @Published private(set) var waitingForBot = false
+    /// The browser closed after it sat unused; opening the view again starts it.
+    @Published private(set) var asleep = false
 
     private let botId: String
     private var client: BrowserLiveClient
     private var viewerId: String?
+    /// The view that dropped, which the next one replaces on the server.
+    private var resumeId: String?
     private var stream: Task<Void, Never>?
     private var sink = BrowserLiveSink()
     private var queue: BrowserInputQueue?
@@ -46,26 +54,35 @@ final class BrowserControlModel: ObservableObject {
         guard stream == nil else { return }
         streamEnded = false
         failure = nil
-        // A new stream is a new viewer; nothing from the old one carries over.
+        asleep = false
+        waitingForBot = false
+        // A new stream is a new viewer; nothing from the old one carries over
+        // but the last frame, shown until the new one draws.
         viewerId = nil
         queue = nil
         driving = false
-        frame = nil
-        image = nil
-        status = BrowserStatus(connected: false, screencasting: false, viewportWidth: 1280, viewportHeight: 720)
-        sink = BrowserLiveSink()
+        status = BrowserStatus(connected: false, screencasting: false,
+                               viewportWidth: frame?.deviceWidth ?? 1280, viewportHeight: frame?.deviceHeight ?? 720)
+        var fresh = BrowserLiveSink()
+        if let frame {
+            fresh.frameWidth = frame.deviceWidth
+            fresh.frameHeight = frame.deviceHeight
+        }
+        sink = fresh
         generation += 1
         let current = generation
         let client = self.client
+        let resume = resumeId
+        resumeId = nil
         stream = Task { [weak self] in
             guard let self else { return }
             do {
-                for try await message in client.live(botId: botId) {
+                for try await message in client.live(botId: botId, resume: resume) {
                     guard !Task.isCancelled, current == generation else { return }
                     await self.apply(message)
                 }
                 guard !Task.isCancelled, current == generation else { return }
-                self.failure = self.failure ?? "The browser stream ended."
+                if !self.asleep { self.failure = self.failure ?? "The browser stream ended." }
             } catch is CancellationError {
                 return
             } catch {
@@ -75,6 +92,7 @@ final class BrowserControlModel: ObservableObject {
             await acknowledgements?.stop()
             await queue?.clear()
             guard current == generation else { return }
+            resumeId = viewerId
             viewerId = nil
             self.stream = nil
             self.streamEnded = true
@@ -82,8 +100,9 @@ final class BrowserControlModel: ObservableObject {
         }
     }
 
+    /// Reconnects as the view that dropped, so a hold the person has carries on.
     func retry(client: BrowserLiveClient?) {
-        stop()
+        suspend()
         guard let client else {
             failure = "The active connection is no longer available."
             streamEnded = true
@@ -93,11 +112,38 @@ final class BrowserControlModel: ObservableObject {
         start()
     }
 
+    /// The app went to the background. What the remote holds is let go, but
+    /// not the browser: the server keeps the person's hold while they are
+    /// away, as it does for a desktop panel, and their next view carries on
+    /// with it.
+    func suspend() {
+        guard stream != nil else { return }
+        generation += 1
+        let pending = queue, acks = acknowledgements
+        resumeId = viewerId
+        viewerId = nil
+        driving = false
+        changingControl = false
+        takeIsSlow = false
+        queue = nil
+        acknowledgements = nil
+        Task {
+            await acks?.stop()
+            await pending?.drain()
+        }
+        stream?.cancel()
+        stream = nil
+    }
+
+    var suspended: Bool { stream == nil && !streamEnded }
+
     func stop() {
         generation += 1
         let id = viewerId, pending = queue, acks = acknowledgements, client = client, botId = botId
         driving = false
         changingControl = false
+        takeIsSlow = false
+        resumeId = nil
         viewerId = nil
         queue = nil
         acknowledgements = nil
@@ -115,7 +161,7 @@ final class BrowserControlModel: ObservableObject {
     private static func explain(_ error: Error) -> String {
         if case let APIError.status(code, message) = error {
             if code == 429 {
-                return "This browser is already open on your Mac. Close it there, then try again."
+                return message ?? "Too many browser views are open. Close the browser on another device, then try again."
             }
             if code == 403 {
                 return message ?? "Browser control is off for this device. Enable it on your computer."
@@ -128,9 +174,10 @@ final class BrowserControlModel: ObservableObject {
     private func apply(_ message: BrowserLiveMessage) async {
         switch message {
         case let .frame(frame):
-            // Decoded off the main actor. The stream waits for this before
-            // reading on, so frames still land in order, and the ack below
-            // still follows the frame being shown.
+            // Acknowledged on arrival, so the server's next frame travels
+            // while this one decodes. Decoded off the main actor; the stream
+            // waits for it before reading on, so frames still land in order.
+            await acknowledgements?.enqueue(frame.seq)
             let current = generation
             let image = await Self.decode(frame).map { UIImage(cgImage: $0.cgImage) }
             guard current == generation else { return }
@@ -138,7 +185,6 @@ final class BrowserControlModel: ObservableObject {
             self.image = image
             sink.frameWidth = frame.deviceWidth
             sink.frameHeight = frame.deviceHeight
-            await acknowledgements?.enqueue(frame.seq)
         case let .status(status):
             self.status = status
             if frame == nil {
@@ -151,6 +197,7 @@ final class BrowserControlModel: ObservableObject {
             break
         case let .ready(id):
             viewerId = id
+            waitingForBot = false
             makeQueue(viewerId: id)
         // The server is the authority on who is driving: a peer taking
         // control must end ours rather than leave two surfaces both
@@ -159,8 +206,12 @@ final class BrowserControlModel: ObservableObject {
             driving = owned && controlling
         case .heartbeat:
             break
+        case .waiting:
+            waitingForBot = true
         case let .error(message):
             failure = message
+        case .asleep:
+            asleep = true
         }
     }
 
@@ -178,7 +229,7 @@ final class BrowserControlModel: ObservableObject {
         let botId = self.botId
         let current = generation
         queue = BrowserInputQueue(
-            send: { body in try await client.send(botId: botId, viewerId: viewerId, input: body) },
+            send: { bodies in try await client.send(botId: botId, viewerId: viewerId, inputs: bodies) },
             onError: { [weak self] error in
                 Task { @MainActor in
                     if self?.generation == current { self?.failure = error.localizedDescription }
@@ -194,7 +245,17 @@ final class BrowserControlModel: ObservableObject {
         guard let viewerId, !changingControl, stream != nil, !streamEnded else { return }
         changingControl = true
         let current = generation, client = client
-        defer { if current == generation { changingControl = false } }
+        let notice = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled, self?.generation == current, self?.changingControl == true { self?.takeIsSlow = true }
+        }
+        defer {
+            notice.cancel()
+            if current == generation {
+                changingControl = false
+                takeIsSlow = false
+            }
+        }
         do {
             _ = try await client.action(botId: botId, viewerId: viewerId, body: ["type": "take"])
             guard current == generation, self.viewerId == viewerId, !Task.isCancelled else {
@@ -252,6 +313,22 @@ final class BrowserControlModel: ObservableObject {
         latchedModifiers ^= bit
     }
 
+    /// Ctrl and a letter, as Chrome on Linux takes its shortcuts.
+    func shortcut(_ letter: String) {
+        send([.key(name: letter, modifiers: 2)])
+        latchedModifiers = 0
+    }
+
+    /// The phone's clipboard, typed into the page where its caret is, in
+    /// pieces the server takes: it refuses a `char` over 4096 characters.
+    func paste(_ text: String) {
+        var rest = Substring(text)
+        while !rest.isEmpty {
+            typed(String(rest.prefix(4_000)))
+            rest = rest.dropFirst(4_000)
+        }
+    }
+
     func navigate(_ raw: String) async {
         guard let viewerId else { return }
         var candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -274,8 +351,7 @@ struct BrowserControlView: View {
     @StateObject private var model: BrowserControlModel
     @State private var address = ""
     @FocusState private var addressFocused: Bool
-    @FocusState private var keyboardFocused: Bool
-    @State private var typedBuffer = ""
+    @State private var keyboardFocused = false
     @State private var surface: BrowserTouchSurface.Coordinator?
 
     init(bot: Bot, client: BrowserLiveClient) {
@@ -295,17 +371,23 @@ struct BrowserControlView: View {
         .navigationTitle(bot.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.start() }
+        .onValueChange(of: model.driving) { driving in
+            if !driving { keyboardFocused = false }
+        }
         .onDisappear {
             releaseHeldInput()
             model.stop()
         }
         .onValueChange(of: scenePhase) { phase in
             // Backgrounding mid-drag must not leave a button down on the
-            // remote with nothing left to lift it.
-            if phase != .active {
+            // remote with nothing left to lift it. Inactive (Control Center,
+            // a notification pulled down) keeps the stream.
+            if phase == .background {
                 releaseHeldInput()
-                model.stop()
-            } else { model.retry(client: session.browserLiveClient()) }
+                model.suspend()
+            } else if phase == .active, model.suspended {
+                model.retry(client: session.browserLiveClient())
+            }
         }
         .alert("Browser", isPresented: Binding(
             get: { model.failure != nil },
@@ -378,6 +460,22 @@ struct BrowserControlView: View {
                         )
                         .clipped()
                         .accessibilityLabel("\(bot.name)'s browser")
+                    if !model.status.connected || model.streamEnded {
+                        VStack {
+                            HStack(spacing: 8) {
+                                if !model.streamEnded { ProgressView().tint(.white) }
+                                Text(model.streamEnded || model.waitingForBot ? waitingText : "Reconnecting…")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(Color.black.opacity(0.7)))
+                            .padding(.top, 12)
+                            Spacer()
+                        }
+                        .allowsHitTesting(false)
+                    }
                 } else {
                     waiting
                 }
@@ -401,20 +499,16 @@ struct BrowserControlView: View {
                     cursorReticle(in: proxy.size)
                 }
 
-                // A hidden field is how the soft keyboard reaches us. Typed
-                // text goes out as `char`, which the server turns into
+                // Typed text goes out as `char`, which the server turns into
                 // insertText — no virtual keycode table anywhere.
-                TextField("", text: $typedBuffer)
-                    .focused($keyboardFocused)
-                    .opacity(0.01)
-                    .frame(width: 1, height: 1)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onValueChange(of: typedBuffer) { value in
-                        guard !value.isEmpty else { return }
-                        model.typed(value)
-                        typedBuffer = ""
-                    }
+                RemoteKeyboardField(
+                    focused: $keyboardFocused,
+                    enabled: model.driving,
+                    onText: { model.typed($0) },
+                    onKey: { model.pressKey($0) }
+                )
+                .opacity(0.01)
+                .frame(width: 1, height: 1)
 
                 VStack {
                     Spacer()
@@ -468,7 +562,7 @@ struct BrowserControlView: View {
                 Button {
                     model.retry(client: session.browserLiveClient())
                 } label: {
-                    Label("Try again", systemImage: "arrow.clockwise")
+                    Label(model.asleep ? "Wake browser" : "Try again", systemImage: model.asleep ? "power" : "arrow.clockwise")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -476,25 +570,40 @@ struct BrowserControlView: View {
                 Button {
                     Task { await model.takeControl() }
                 } label: {
-                    Label("Take control", systemImage: "hand.point.up.left")
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        if model.changingControl { ProgressView() }
+                        else { Image(systemName: "hand.point.up.left") }
+                        Text(model.takeIsSlow ? "Waiting for the bot to finish its step" : "Take control")
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!model.status.connected || model.changingControl)
             }
         }
         .padding(12)
+        .frame(maxWidth: .infinity)
         .background(.ultraThinMaterial)
     }
 
-    /// Without this bar there is no Cmd-L, no Escape and no Tab between
-    /// fields — and therefore no real work.
+    /// Without this bar there is no Escape, no Tab between fields and no
+    /// shortcut — and therefore no real work. The bots' Chrome runs on Linux,
+    /// where shortcuts take Ctrl, so the bar has no Cmd.
     private var modifierBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                shortcut("Select all", "a")
+                shortcut("Copy", "c")
+                shortcut("Cut", "x")
+                // The system's paste button reads the clipboard without asking each time.
+                PasteButton(payloadType: String.self) { strings in
+                    Task { @MainActor in model.paste(strings.joined(separator: "\n")) }
+                }
+                .labelStyle(.titleOnly)
+                .buttonBorderShape(.capsule)
+                shortcut("Undo", "z")
                 modifier("ctrl", bit: 2)
                 modifier("alt", bit: 1)
-                modifier("cmd", bit: 4)
                 modifier("shift", bit: 8)
                 key("esc", "Escape")
                 key("tab", "Tab")
@@ -502,13 +611,23 @@ struct BrowserControlView: View {
                 key("↓", "ArrowDown")
                 key("←", "ArrowLeft")
                 key("→", "ArrowRight")
+                key("home", "Home")
+                key("end", "End")
+                key("pg up", "PageUp")
+                key("pg dn", "PageDown")
                 key("⏎", "Enter")
                 key("⌫", "Backspace")
+                key("del", "Delete")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
         .background(.ultraThinMaterial)
+    }
+
+    private func shortcut(_ label: String, _ letter: String) -> some View {
+        Button(label) { model.shortcut(letter) }
+            .buttonStyle(.bordered)
     }
 
     private func modifier(_ label: String, bit: Int) -> some View {
@@ -522,11 +641,17 @@ struct BrowserControlView: View {
             .buttonStyle(.bordered)
     }
 
+    private var waitingText: String {
+        if model.asleep { return "The browser closed after it sat unused." }
+        if model.streamEnded { return model.failure ?? "The browser stream ended." }
+        if model.waitingForBot { return "Waiting for the bot to finish its step…" }
+        return model.status.connected ? "Waiting for a frame…" : "Connecting to the browser…"
+    }
+
     private var waiting: some View {
         VStack(spacing: 12) {
-            ProgressView().tint(.white)
-            Text(model.streamEnded ? (model.failure ?? "The browser stream ended.")
-                 : model.status.connected ? "Waiting for a frame…" : "Connecting to the browser…")
+            if !model.streamEnded { ProgressView().tint(.white) }
+            Text(waitingText)
                 .font(.system(size: 15))
                 .foregroundStyle(Color.white.opacity(0.7))
         }

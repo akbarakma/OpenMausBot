@@ -44,6 +44,9 @@ private final class BrowserPreviewProtocol: URLProtocol {
             }
             if request.httpMethod == "GET", request.url?.path.hasSuffix("/browser/live") == true {
                 Self.streams[viewer] = self
+                // The server's carry-on: a reopened view takes over the hold of the view it replaces.
+                let resume = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "resume" }?.value
+                if let resume, Self.owner == resume { Self.owner = viewer }
                 answerHeaders("text/event-stream")
                 event("ready", ["viewerId": viewer])
                 event("status", ["connected": true, "screencasting": true, "viewportWidth": 1280, "viewportHeight": 720])
@@ -56,24 +59,34 @@ private final class BrowserPreviewProtocol: URLProtocol {
             }
             let body = object()
             let id = body["viewerId"] as? String ?? ""
-            switch body["type"] as? String {
-            case "take": Self.owner = id; Self.typed = ""
-            case "release":
-                if Self.owner == id { Self.owner = nil; Self.releases += 1 }
-            case "navigate": Self.streams[id]?.event("url", ["url": body["url"] ?? ""])
-            case "input_mouse":
-                if body["eventType"] as? String == "mouseReleased" {
-                    Self.streams[id]?.event("url", ["url": "https://fixture.test/tap?x=\(body["x"] ?? 0)&y=\(body["y"] ?? 0)"])
-                }
-            case "input_keyboard":
-                Self.typed += body["text"] as? String ?? ""
-                Self.streams[id]?.event("url", ["url": "https://fixture.test/typed?value=\(Self.typed)"])
-            default: break
-            }
+            let events = body["type"] as? String == "input_batch" ? body["events"] as? [[String: Any]] ?? [] : [body]
+            for event in events { apply(event, viewer: id) }
             Self.streams.values.forEach { $0.control() }
             answerHeaders("application/json")
             client?.urlProtocol(self, didLoad: Data("{}".utf8))
             client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    private func apply(_ body: [String: Any], viewer id: String) {
+        switch body["type"] as? String {
+        case "take": Self.owner = id; Self.typed = ""
+        case "release":
+            if Self.owner == id { Self.owner = nil; Self.releases += 1 }
+        case "navigate": Self.streams[id]?.event("url", ["url": body["url"] ?? ""])
+        case "input_mouse":
+            if body["eventType"] as? String == "mouseReleased" {
+                Self.streams[id]?.event("url", ["url": "https://fixture.test/tap?x=\(body["x"] ?? 0)&y=\(body["y"] ?? 0)"])
+            }
+        case "input_keyboard":
+            switch body["key"] as? String {
+            case "Backspace": if !Self.typed.isEmpty { Self.typed.removeLast() }
+            case "Enter": Self.typed += "⏎"
+            case let key? where (body["modifiers"] as? Int ?? 0) != 0: Self.typed += "[ctrl+\(key)]"
+            default: Self.typed += body["text"] as? String ?? ""
+            }
+            Self.streams[id]?.event("url", ["url": "https://fixture.test/typed?value=\(Self.typed)"])
+        default: break
         }
     }
 

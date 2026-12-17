@@ -6,6 +6,7 @@ import XCTest
 /// coalescing is observable.
 private actor Recorder {
     private(set) var sent: [BrowserInputBody] = []
+    private(set) var batches: [[BrowserInputBody]] = []
     private var gate: CheckedContinuation<Void, Never>?
     private var held = false
     var failNext = false
@@ -18,13 +19,14 @@ private actor Recorder {
         gate = nil
     }
 
-    func send(_ body: BrowserInputBody) async throws {
+    func send(_ bodies: [BrowserInputBody]) async throws {
         if held { await withCheckedContinuation { gate = $0 } }
         if failNext {
             failNext = false
             throw BrowserInputError.tooSlow
         }
-        sent.append(body)
+        batches.append(bodies)
+        sent.append(contentsOf: bodies)
     }
 
     func setFailNext() { failNext = true }
@@ -71,7 +73,7 @@ final class BrowserInputQueueTests: XCTestCase {
     }
 
     private func makeQueue(_ recorder: Recorder) -> BrowserInputQueue {
-        BrowserInputQueue(send: { body in try await recorder.send(body) }, onError: { _ in })
+        BrowserInputQueue(send: { bodies in try await recorder.send(bodies) }, onError: { _ in })
     }
 
     func testEverythingEnqueuedIsSentInOrder() async {
@@ -174,7 +176,7 @@ final class BrowserInputQueueTests: XCTestCase {
         await recorder.hold()
         let reported = ErrorBox()
         let queue = BrowserInputQueue(
-            send: { body in try await recorder.send(body) },
+            send: { bodies in try await recorder.send(bodies) },
             onError: { reported.store($0) }
         )
 
@@ -211,6 +213,48 @@ final class BrowserInputQueueTests: XCTestCase {
         let sent = await recorder.sent
         XCTAssertTrue(sent.contains { $0.isRelease }, "a release must survive a halt")
         XCTAssertFalse(sent.contains { $0.text == "ignored" }, "ordinary input must not")
+    }
+
+    /// A tap is three events; behind one request in flight they go as one.
+    func testInputQueuedBehindARequestGoesInTheNextOne() async {
+        let recorder = Recorder()
+        await recorder.hold()
+        let queue = makeQueue(recorder)
+
+        await queue.enqueue(move(1, 1))
+        await queue.enqueue(press())
+        await queue.enqueue(typed("a"))
+        await queue.enqueue(release())
+
+        await recorder.release()
+        await queue.settle()
+
+        let batches = await recorder.batches
+        XCTAssertEqual(batches.map { $0.map(\.eventType) }, [["mouseMoved"], ["mousePressed", "char", "mouseReleased"]])
+    }
+
+    /// Once the queue has caught up, the person sees the page as it is, so
+    /// what they type next goes through without a reconnect.
+    func testAHaltedQueueTakesInputAgainOnceCaughtUp() async {
+        let recorder = Recorder()
+        let queue = makeQueue(recorder)
+
+        await recorder.hold()
+        for index in 0..<(BrowserInputQueue.ceiling + 20) {
+            await queue.enqueue(typed("\(index)"))
+        }
+        let halted = await queue.isStopped
+        XCTAssertTrue(halted)
+
+        await recorder.release()
+        await queue.settle()
+        let caughtUp = await queue.isStopped
+        XCTAssertFalse(caughtUp)
+
+        await queue.enqueue(typed("after"))
+        await queue.settle()
+        let sent = await recorder.sent
+        XCTAssertEqual(sent.last?.text, "after")
     }
 
     /// Reconnecting must not replay input aimed at a page that has moved on.

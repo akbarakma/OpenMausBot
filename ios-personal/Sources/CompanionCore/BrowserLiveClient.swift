@@ -13,7 +13,11 @@ public enum BrowserLiveMessage: Sendable, Equatable {
     case ready(viewerId: String)
     case control(controlling: Bool, held: Bool, owned: Bool)
     case heartbeat
+    /// The bot is using the browser; the view opens once it can.
+    case waiting
     case error(String)
+    /// The browser closed after it sat unused; opening the view again starts it.
+    case asleep(String)
 }
 
 public struct BrowserFrame: Sendable, Equatable {
@@ -139,8 +143,12 @@ public enum BrowserLiveDecoder {
         case "heartbeat":
             return .heartbeat
 
+        case "waiting":
+            return .waiting
+
         case "error":
-            return .error((object["message"] as? String) ?? "The browser stream was interrupted.")
+            let message = (object["message"] as? String) ?? "The browser stream was interrupted."
+            return object["asleep"] as? Bool == true ? .asleep(message) : .error(message)
 
         default:
             // A name we do not know is a protocol change, not a reason to
@@ -171,11 +179,13 @@ public struct BrowserLiveClient: Sendable {
     /// The frame stream. Runs until the server ends it or the consuming task
     /// is cancelled; reconnection belongs to whatever knows if the view is
     /// still on screen, exactly as it does for the main event stream.
-    public func live(botId: String) -> AsyncThrowingStream<BrowserLiveMessage, Error> {
+    /// `resume`: the viewer this one replaces, which the server closes rather than leave open beside it.
+    public func live(botId: String, resume: String? = nil) -> AsyncThrowingStream<BrowserLiveMessage, Error> {
         AsyncThrowingStream(bufferingPolicy: .bufferingOldest(8)) { continuation in
             let task = Task {
                 do {
-                    var request = try client.makeRequest("GET", "/api/bots/\(botId)/browser/live")
+                    var request = try client.makeRequest("GET", "/api/bots/\(botId)/browser/live",
+                        query: resume.map { [URLQueryItem(name: "resume", value: $0)] } ?? [])
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     // Same finite idle limit as the main stream. Infinite
                     // timeouts overflow URLSession's deadline arithmetic.
@@ -258,14 +268,16 @@ public struct BrowserLiveClient: Sendable {
         (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
     }
 
-    /// An input body, posted through the same channel.
-    public func send(botId: String, viewerId: String, input: BrowserInputBody) async throws {
-        let encoded = try JSONEncoder().encode(input)
-        guard var object = (try? JSONSerialization.jsonObject(with: encoded)) as? [String: Any] else {
-            throw APIError.badURL
+    /// Input bodies, posted through the same channel: one as itself, more as one `input_batch`.
+    public func send(botId: String, viewerId: String, inputs: [BrowserInputBody]) async throws {
+        let events = try inputs.map { input -> [String: Any] in
+            guard let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(input)) as? [String: Any] else {
+                throw APIError.badURL
+            }
+            return object
         }
-        object["viewerId"] = viewerId
-        _ = try await action(botId: botId, viewerId: viewerId, body: object)
+        guard let first = events.first else { return }
+        _ = try await action(botId: botId, viewerId: viewerId, body: events.count == 1 ? first : ["type": "input_batch", "events": events])
     }
 }
 

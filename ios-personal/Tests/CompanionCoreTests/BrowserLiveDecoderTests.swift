@@ -83,6 +83,19 @@ final class BrowserLiveDecoderTests: XCTestCase {
         XCTAssertFalse(message.isEmpty)
     }
 
+    /// The server's wording for a busy bot and a browser that closed unused.
+    func testDecodesWaitingAndAnAsleepBrowser() {
+        XCTAssertEqual(BrowserLiveDecoder.message(event: "waiting", data: #"{"reason":"busy"}"#), .waiting)
+        XCTAssertEqual(
+            BrowserLiveDecoder.message(event: "error", data: #"{"retryable":false,"asleep":true,"message":"This browser closed after it sat unused."}"#),
+            .asleep("This browser closed after it sat unused.")
+        )
+        XCTAssertEqual(
+            BrowserLiveDecoder.message(event: "error", data: #"{"retryable":true,"message":"The browser stream disconnected."}"#),
+            .error("The browser stream disconnected.")
+        )
+    }
+
     /// A name we have never seen is a protocol change, not a reason to tear
     /// down a stream the person is watching.
     func testAnUnknownOrMissingEventNameIsDropped() {

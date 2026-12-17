@@ -1,6 +1,7 @@
 import Foundation
 
-/// One request in flight, with replaceable movement coalesced behind it.
+/// One request in flight, with replaceable movement coalesced behind it and
+/// everything queued behind it sent together in the next request.
 ///
 /// Ported from `src/lib/browser-input-queue.ts`, which the desktop panel uses
 /// for the same reason: every input awaits a round trip the server will not
@@ -11,11 +12,13 @@ import Foundation
 /// An actor rather than a lock: the ordering guarantees below are the point,
 /// and they are much easier to hold when only one task can be inside at a time.
 public actor BrowserInputQueue {
-    public typealias Send = @Sendable (BrowserInputBody) async throws -> Void
+    public typealias Send = @Sendable ([BrowserInputBody]) async throws -> Void
 
     /// A slow link cannot accumulate more than this. Reached, the queue halts
     /// rather than delivering input the person stopped meaning.
     public static let ceiling = 32
+    /// `INPUT_BATCH_LIMIT` in server/browser-live.ts: a longer batch is refused whole.
+    public static let batchLimit = 64
 
     private let send: Send
     private let onError: @Sendable (Error) -> Void
@@ -124,9 +127,10 @@ public actor BrowserInputQueue {
 
     private func pump(generation current: Int) async {
         while current == generation, !pending.isEmpty {
-            let body = pending.removeFirst()
+            let batch = Array(pending.prefix(Self.batchLimit))
+            pending.removeFirst(batch.count)
             do {
-                try await send(body)
+                try await send(batch)
             } catch {
                 if current == generation { halt(error) }
             }
@@ -136,6 +140,8 @@ public actor BrowserInputQueue {
         // just started, and then two pumps drain `pending` side by side.
         guard current == generation else { return }
         active = nil
+        // Caught up: the person sees the page as it is now, so what they do next is new intent.
+        if pending.isEmpty { stopped = false }
         // Something may have arrived while the last send was in flight; the
         // queue must not park with work still in it.
         if !pending.isEmpty { pumpIfIdle() }
@@ -148,7 +154,7 @@ public enum BrowserInputError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .tooSlow:
-            return "Browser input stopped because the connection is too slow. Release control and reconnect before typing again."
+            return "The browser fell behind, so some of your typing was dropped. Check the page before you go on."
         }
     }
 }
