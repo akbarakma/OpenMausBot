@@ -34,6 +34,7 @@ import {
   type PreviewStreamPointer,
   type PreviewStreamViewport,
 } from "@/lib/browser-stream-client";
+import { heldUntilReleased } from "@/lib/browser-control";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { serverErrorText } from "@/lib/server-error";
@@ -197,6 +198,7 @@ export function StreamSurface(props: {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keySentRef = useRef(false);
+  const keysDownRef = useRef(new Map<string, { key: string; code: string; keyCode: number }>());
   const clientRef = useRef<PreviewStreamClient | null>(null);
   const viewportRef = useRef<PreviewStreamViewport | null>(null);
   const sizeRef = useRef<{ width: number; height: number } | null>(null);
@@ -587,13 +589,24 @@ export function StreamSurface(props: {
     if (event.shiftKey && event.key === "Insert") return;
     // Enter carries "\r" like Puppeteer's key table, so forms submit and textareas break lines.
     const text = shortcut ? undefined : [...event.key].length === 1 ? event.key : event.key === "Enter" ? "\r" : undefined;
-    send({ type: "key", action, key: event.key, code: event.code, keyCode: event.keyCode, ...(action === "down" && text !== undefined ? { text } : {}), modifiers: previewStreamModifiers(event) });
+    const message = { type: "key", action, key: event.key, code: event.code, keyCode: event.keyCode, ...(action === "down" && text !== undefined ? { text } : {}), modifiers: previewStreamModifiers(event) } as const;
+    send(message);
+    const id = event.code || event.key;
+    if (action === "up") keysDownRef.current.delete(id);
+    else if (heldUntilReleased(message)) keysDownRef.current.set(id, { key: event.key, code: event.code, keyCode: event.keyCode });
     // Some Android keyboards edit the textarea even when keydown is prevented.
     keySentRef.current = action === "down" && !shortcut && (text !== undefined || event.key === "Backspace" || event.key === "Delete");
     // Shortcuts stay with the app (copy, paste, keybindings); other keys belong to the page.
     if (shortcut) return;
     event.preventDefault();
     event.stopPropagation();
+  };
+
+  // Cmd+Tab and a click outside the window take the key-up with them, and a key left down blocks Hand back.
+  const releaseKeys = () => {
+    const down = [...keysDownRef.current.values()];
+    keysDownRef.current.clear();
+    if (operable(controlRef.current)) for (const key of down) send({ type: "key", action: "up", ...key, modifiers: 0 });
   };
 
   const handleInput = (event: FormEvent<HTMLTextAreaElement>) => {
@@ -658,6 +671,7 @@ export function StreamSurface(props: {
           defaultValue={INPUT_SENTINEL}
           // The caret must sit after the sentinel for a deletion to have something to delete.
           onFocus={(event) => resetInput(event.currentTarget)}
+          onBlur={releaseKeys}
           className="sr-only left-0 top-0 text-base"
           onKeyDown={(event) => handleKey("down", event)}
           onKeyUp={(event) => handleKey("up", event)}

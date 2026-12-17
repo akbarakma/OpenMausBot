@@ -180,6 +180,20 @@ describe("the picture and the page", () => {
     expect(input).not.toHaveBeenCalled();
     expect(document.activeElement).not.toBe(page);
   });
+
+  it("lets go of a key still held when the page loses focus, as Cmd+Tab takes its key-up away", async () => {
+    const { input, page, show } = await mount();
+    await show(control("you"));
+    page.focus();
+    await act(async () => {
+      page.dispatchEvent(new KeyboardEvent("keydown", { key: "Meta", code: "MetaLeft", keyCode: 91, metaKey: true, bubbles: true }));
+      page.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", keyCode: 65, bubbles: true }));
+      page.dispatchEvent(new KeyboardEvent("keyup", { key: "a", code: "KeyA", keyCode: 65, bubbles: true }));
+    });
+    input.mockClear();
+    await act(async () => { page.blur(); });
+    expect(input.mock.calls.map(([message]) => message)).toEqual([{ type: "key", action: "up", key: "Meta", code: "MetaLeft", keyCode: 91, modifiers: 0 }]);
+  });
 });
 
 describe("what the page asks of the person", () => {

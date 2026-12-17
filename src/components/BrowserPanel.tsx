@@ -209,7 +209,7 @@ export function LiveBrowser({ bot, signIn, page, window: windowed }: {
   }, []);
 
   useEffect(() => { browserControl.current?.keep(kept || signInOpen); }, [kept, signInOpen]);
-  const takeControl = () => { setKept(true); browserControl.current?.keep(true); browserControl.current?.takeControl(); };
+  const takeControl = () => { setKept(true); browserControl.current?.keep(true); browserControl.current?.takeControl(); surface.current?.focusPage(); };
   const handBack = () => { setKept(false); browserControl.current?.handBack(); };
   const openSignInPage = () => {
     const url = signInPage.current;

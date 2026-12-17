@@ -40,7 +40,7 @@ const isPress = (input: PreviewStreamInput) => (input.type === "key" || input.ty
 const isRelease = (input: PreviewStreamInput) => (input.type === "key" || input.type === "mouse") && input.action === "up";
 
 /** macOS sends no key-up for a key let go while Cmd is down, so those never count as held. */
-function heldUntilReleased(input: PreviewStreamInput): boolean {
+export function heldUntilReleased(input: PreviewStreamInput): boolean {
   if (input.type !== "key") return true;
   if (MODIFIER_KEYS.has(input.key)) return true;
   if (DISCRETE_KEYS.has(input.key)) return false;

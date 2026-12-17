@@ -121,7 +121,11 @@ export function createLiveInputQueue(send: (body: Body) => Promise<unknown>, onE
           halt(cause);
         }
       }
-    })().finally(() => { active = null; run(); });
+    })().finally(() => {
+      active = null;
+      if (!queue.length) stopped = false;
+      run();
+    });
   };
   return {
     enqueue(body: Body) {

@@ -509,7 +509,7 @@ describe("the v1 input queue", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it("halts overflowing presses while keeping releases and toolbar actions", async () => {
+  it("halts overflowing presses while keeping releases and toolbar actions, then takes input again once caught up", async () => {
     const first = deferred();
     const send = vi.fn<(body: Record<string, unknown>) => Promise<void>>().mockResolvedValue();
     send.mockImplementationOnce(() => first.promise);
@@ -519,11 +519,12 @@ describe("the v1 input queue", () => {
     for (let n = 0; n < 40; n++) queue.enqueue(key("keyDown", String(n)));
     queue.enqueue(up);
     queue.enqueue({ type: "reload" });
-    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("Reconnect the view before typing again") }));
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("some of your typing was dropped") }));
     first.resolve(); await queue.drain();
     expect(send.mock.calls.map(([body]) => body)).toEqual([key("keyDown", "held"), key("keyUp", "held"), up, { type: "reload" }]);
-    queue.clear(); queue.enqueue(key("keyDown", "after reconnect")); await queue.drain();
-    expect(send).toHaveBeenLastCalledWith(key("keyDown", "after reconnect"));
+    expect(queue.stopped()).toBe(false);
+    queue.enqueue(key("keyDown", "after it caught up")); await queue.drain();
+    expect(send).toHaveBeenLastCalledWith(key("keyDown", "after it caught up"));
   });
 
   it("sends every input queued behind a request in the next one where the server takes batches, and commands alone", async () => {
