@@ -126,6 +126,12 @@ below.
   that one field with the `op` CLI (`op read op://<vault id>/<item id>/expiry`, token in its environment) and gives
   it as `MM/YYYY`. Without `op` on the server's `PATH`, the card still works but has no expiry.
 
+- **1Password Login references.** Upstream fills a Login's password only into its website's sign-in page, so
+  `op://<vault>/<Login>/password` opened a card that asked the person to paste a password already in 1Password.
+  With one chat, a reference to a Login's `password` or `username` reads it, through the same bots as the item,
+  and `password` is read when no field is named. Logins stay off the bot's list of secret names. A reference that
+  a secret item of the same name also fits is refused. `server/personal-onepassword-logins.ts` holds this.
+
 - **Reactions from bots.** A bot gets the `react` tool (`server/drivers/personal-react-tool.ts`): it puts 👍 👎 ❤️ 😂
   🎉 👀 on the person's newest line, or on one of their last 10 lines whose text holds the `quote` it gives, stored as
   `{ emoji, by: <bot id>, name, at }`. A second call replaces it. `server/personal-bot-react.ts` checks the call; a
@@ -207,7 +213,7 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/browser-live.ts` | `hostShortcutModifiers` from `server/personal-browser-keys.ts` at the top of `input`: a Mac viewer's Cmd and a letter reach Chrome on Linux as Ctrl and that letter, which Chrome there takes for select all, copy, cut, paste and undo |
 | `server/host/browser.ts` | `devToolsUrlWhileWorking(port)` before the `cdp_url` relay in the live view's `devTools.url` |
 | `server/host/browser.ts` | `holdLimits: personalHoldLimits()` from `server/personal-browser-hold.ts` in the `BrowserLive` options: a hold whose last view dropped, such as a phone in the background, lasts until the 5-minute idle limit instead of 2 minutes |
-| `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient` |
+| `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient`; from `server/personal-onepassword-logins.ts`, the `loginRefs` field set in `load` and emptied in `clear`, `findLoginReference` in the `loginReference` method that `resolve` falls back to, the `loginRefs` branch at the top of `read`, and `loginRefs` in `markUsed` |
 | `server/host/warm-summary-host.ts` | `createRestWarmSummary(…)` in place of `createWarmSummary` |
 | `server/host/warm-summary-host.ts` | `forgetContextReading` after `setHandedMessages` in `native` and after a fold that wrote a summary; `oneChatOn()` joins `askedByPerson` for the compaction row |
 | `server/index.ts` | `restWindowMs(…)` around the window in the keep-warm `windowMs` dep |

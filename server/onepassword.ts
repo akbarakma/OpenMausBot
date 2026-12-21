@@ -5,6 +5,7 @@
 import type { LoginBots, LoginPlace, LoginSummary, OnePasswordItemRef, OnePasswordStatus, OnePasswordVault } from "../shared/logins.ts";
 import { loginSite, normalizeLoginHost } from "../shared/logins.ts";
 import { cardFields, cardMainTitle, fillCardExpiry, readsCards } from "./personal-onepassword-cards.ts";
+import { findLoginReference, loginReference, type LoginReference, readsLoginReferences } from "./personal-onepassword-logins.ts";
 import { parseTotpKey } from "./totp.ts";
 import type { LinkedSecret } from "../shared/vault.ts";
 import type { LinkedItem, LinkedValue, VaultProvider } from "./vault/providers.ts";
@@ -238,6 +239,7 @@ export class OnePasswordLogins implements VaultProvider {
   private client: { token: string; client: OnePasswordClient } | null = null;
   private entries: Entry[] = [];
   private secrets: SecretEntry[] = [];
+  private loginRefs: LoginReference[] = [];
   /** `<vault id>:<item id>` of items 1Password failed to read at the last load. */
   private unreadable = new Set<string>();
   private vaults: Array<Omit<OnePasswordVault, "bots">> = [];
@@ -319,6 +321,7 @@ export class OnePasswordLogins implements VaultProvider {
       const vaults = await client.vaults();
       const entries: Entry[] = [];
       const secrets: SecretEntry[] = [];
+      const loginRefs: LoginReference[] = [];
       const unreadable = new Set<string>();
       const counted: Array<Omit<OnePasswordVault, "bots">> = [];
       for (const vault of vaults) {
@@ -335,6 +338,7 @@ export class OnePasswordLogins implements VaultProvider {
             const content = contents.get(item.id);
             if (content === null) unreadable.add(onePasswordItemKey(vault.id, item.id));
             if (!content) continue;
+            if (readsLoginReferences(item.category) && loginFields(content.fields).password) loginRefs.push(loginReference(vault, item));
             const fields = secretValues(item.category, content);
             const main = mainTitle(item.category, content);
             if (fields.has("")) secrets.push({ id: `${ID_PREFIX}${vault.id}:${item.id}`, vaultId: vault.id, vault: vault.title, itemId: item.id, category: item.category,
@@ -353,6 +357,7 @@ export class OnePasswordLogins implements VaultProvider {
       }
       this.entries = entries.sort((a, b) => a.site.localeCompare(b.site) || a.username.localeCompare(b.username));
       this.secrets = secrets.sort((a, b) => a.name.localeCompare(b.name));
+      this.loginRefs = loginRefs;
       this.unreadable = unreadable;
       this.vaults = counted.sort((a, b) => a.title.localeCompare(b.title));
       this.itemCount = counted.reduce((sum, vault) => sum + vault.items, 0);
@@ -371,6 +376,7 @@ export class OnePasswordLogins implements VaultProvider {
     this.client = null;
     this.entries = [];
     this.secrets = [];
+    this.loginRefs = [];
     this.unreadable.clear();
     this.vaults = [];
     this.itemCount = 0;
@@ -427,6 +433,12 @@ export class OnePasswordLogins implements VaultProvider {
       const found = loginFields(content.fields);
       return { password: found.password, totp: found.totp ? parseTotpKey(found.totp) : null };
     }
+    const loginRef = this.loginRefs.find((entry) => entry.id === itemId);
+    if (loginRef) {
+      const content = await this.contentOf(loginRef.vaultId, loginRef.itemId);
+      const value = content && loginFields(content.fields)[field === "username" ? "username" : "password"];
+      return value ? { value } : {};
+    }
     const secret = this.secrets.find((entry) => entry.id === itemId);
     const content = secret && await this.contentOf(secret.vaultId, secret.itemId);
     if (!secret || !content) return {};
@@ -441,18 +453,27 @@ export class OnePasswordLogins implements VaultProvider {
     if (!ref) return null;
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
     const found = this.secrets.filter((entry) => (entry.vaultId === ref.vault || same(entry.vault, ref.vault)) && (entry.itemId === ref.item || same(entry.name, ref.item)));
-    if (found.length !== 1) return null;
+    if (found.length !== 1) return found.length ? null : this.loginReference(ref);
     const entry = found[0]!;
     const secret = this.items().find((item): item is { kind: "secret" } & LinkedSecret => item.kind === "secret" && item.id === entry.id);
     if (!secret) return null;
     const { kind: _kind, ...listed } = secret;
     if (!ref.field || (entry.main && same(entry.main, ref.field))) return { secret: listed };
     const field = entry.fields.find((one) => same(one, ref.field!));
-    return field ? { secret: listed, field } : null;
+    return field ? { secret: listed, field } : this.loginReference(ref);
+  }
+
+  private loginReference(ref: { vault: string; item: string; field?: string }): { secret: LinkedSecret; field: string } | null {
+    const found = findLoginReference(this.loginRefs, this.secrets, ref);
+    if (!found) return null;
+    const { login, field } = found;
+    return { secret: { id: login.id, name: login.name, fields: [], source: "linked", provider: this.id, ...this.itemAccess(login), readOnly: true,
+      ...this.lastUsedOf(login.itemId) }, field };
   }
 
   markUsed(id: string): void {
-    const entry = this.entries.find((candidate) => candidate.id === id) ?? this.secrets.find((candidate) => candidate.id === id);
+    const entry = this.entries.find((candidate) => candidate.id === id) ?? this.secrets.find((candidate) => candidate.id === id)
+      ?? this.loginRefs.find((candidate) => candidate.id === id);
     if (entry) this.lastUsed.set(entry.itemId, this.now());
   }
 }
