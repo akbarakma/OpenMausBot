@@ -22,6 +22,8 @@ describe("readClaudeModelCatalog", () => {
       { id: "claude-fable-5", label: "Claude Fable 5" },
     ]));
     const ids = STATIC_CLAUDE_MODELS.options.map((option) => option.id);
+    expect(STATIC_CLAUDE_MODELS.options[ids.indexOf("claude-opus-5-6")]).toEqual({ id: "claude-opus-5-6", label: "Claude Opus 5.6", contextWindow: 1_000_000 });
+    expect(STATIC_CLAUDE_MODELS.options[ids.indexOf("claude-sonnet-5-6")]).toEqual({ id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6", contextWindow: 1_000_000 });
     expect(STATIC_CLAUDE_MODELS.options[ids.indexOf("claude-opus-5-5")]).toEqual({
       id: "claude-opus-5-5",
       label: "Claude Opus 5.5",
