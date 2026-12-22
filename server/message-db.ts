@@ -762,15 +762,12 @@ export function recallWords(text: string): { words: string[]; bigrams: string[] 
     const parts = hasCjk(raw) ? cjkTokenParts(raw.toLowerCase()) : { other: [raw], bigrams: [] };
     for (const pair of parts.bigrams) bigrams.add(pair);
     for (const token of parts.other.map(trimToken)) {
-      if (token.length < 2 && !/\d/.test(token)) continue;
-      if (!/[\p{L}\p{N}]/u.test(token)) continue;
-      if (STOP_WORDS.has(token) || RECALL_FILLER.has(token)) continue;
-      words.add(token);
+      const content = (token.length >= 2 || /\d/.test(token)) && /[\p{L}\p{N}]/u.test(token);
+      if (content && !STOP_WORDS.has(token) && !RECALL_FILLER.has(token)) words.add(token);
     }
   }
   return { words: [...words], bigrams: [...bigrams] };
 }
-
 /** Words first, then the CJK bigrams, each list capped on its own so a long Chinese message cannot crowd out the words. */
 export const recallTerms = (query: string): string[] => ((parts) => [...parts.words.slice(0, 16), ...parts.bigrams.slice(0, 24)])(recallWords(query));
 
