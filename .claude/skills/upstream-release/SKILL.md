@@ -28,7 +28,8 @@ Change nothing in this part: no merge, no checkout, no service restart.
 5. Dry-run the merge: `git merge-tree --write-tree --name-only main $NEW`.
    The first line is the result tree; the `CONFLICT` lines name the files.
    Count hunks per file with
-   `git cat-file -p <tree>:<file> | grep -c '^<<<<<<<'`.
+   `git cat-file -p <tree>:<file> | grep -c '^<<<<<<<'`. Leave out the
+   modify/delete conflicts on test files: Sync step 1 removes those files.
 6. Audit every fork commit, not only the conflicts. A clean merge can still
    undo a fork change.
    - List the fork's commits:
@@ -134,7 +135,12 @@ A go on the check report covers every step below, including the layout
 answers. Stop only at step 4, for Akbar's OK.
 
 1. **Merge on a branch.** From `main`, run `git switch -c chore/upstream-<NEW>`
-   and `git merge --no-ff <NEW>`. Follow the doc's "Merging an upstream
+   and `git merge --no-ff --no-commit <NEW>`. Then run
+   `.claude/skills/upstream-release/drop-upstream-tests.sh`, which removes
+   every test file `main` does not have, because this fork keeps only tests
+   for code it changed. For each test it lists as gone, find out whether
+   upstream renamed or deleted it, and restore a renamed one under its new name
+   with `git checkout <NEW> -- <file>`. Follow the doc's "Merging an upstream
    release" section, and apply the layout answers. Record each answer in the
    doc's file table in the same merge. Read the server rules in `AGENTS.md`
    first: a conflict in a server file keeps the fork's hook and upstream's
@@ -219,7 +225,9 @@ his go run Sync steps 4 to 9 with these changes:
 - **Take it** with `git cherry-pick -n <sha>` on a branch, one fork commit per
   pick, so Akbar can drop one alone. End the body with
   `Taken from upstream <sha>.`
-- **After each pick,** run the tests named after its files and
+- **After each pick,** run `drop-upstream-tests.sh` before you commit. Bring
+  back a test it removed only when it covers code the fork changed. Then run
+  the tests named after the pick's files and
   `scripts/testing/file-size-ratchet.test.ts`.
 - **After the bb-1 install,** use each new bot tool once through Test Bot 1 and
   Test Bot 3. bb-1's Chrome lays pages out differently from mb-0's, so a
