@@ -41,13 +41,13 @@ export const HARNESS_IDLE_FRACTION = 0.85;
 /** While the person has a conversation in front of them, its engine process is kept this long past their last activity. */
 export const PRESENCE_HOLD_MS = 10 * 60_000;
 
-type CompactFn = (threadId: string, options: { instructions: string; session?: string; signal?: AbortSignal }) => Promise<IdleCompactResult>;
+type CompactFn = (threadId: string, options: { instructions: string; session?: string; signal?: AbortSignal; fork?: unknown }) => Promise<IdleCompactResult>;
 
 export interface WarmSummaryHostDeps {
   /** How many background engine jobs run at once, across bots (job-slots.ts). */
   slots?: JobSlots;
   store: Pick<Store, "taskByThread" | "botByThread" | "groupByThread" | "activePath" | "appendMessage" | "setResumeCursor" | "setHandedMessages" | "patchTask">;
-  instance(instanceId: string): { adapter: { cacheKeepWarm?: { compact?: CompactFn; hold(threadId: string, until: number | null): boolean } } } | null | undefined;
+  instance(instanceId: string): { adapter: { cacheKeepWarm?: { compact?: CompactFn; fork?(threadId: string): unknown; hold(threadId: string, until: number | null): boolean } } } | null | undefined;
   /** Off with `context.autoCompact: false` or OMB_WARM_SUMMARY=0. */
   enabled(): boolean;
   /** Where the engine summarizes by itself, in tokens (Claude Code's --autocompact); undefined when OpenMausBot set none. */
@@ -113,7 +113,7 @@ export function createWarmSummaryHost(deps: WarmSummaryHostDeps) {
     const compact = deps.instance(instanceId)?.adapter.cacheKeepWarm?.compact;
     const session = store.taskByThread(botId, threadId)?.resumeCursors[instanceId];
     if (!compact || typeof session !== "string") return { ok: false, reason: "the conversation has no session to summarize" };
-    const result = await compact(threadId, { instructions: summaryInstructions(sinceFreshStart(store.activePath(threadId))), session, signal: control.signal });
+    const result = await compact(threadId, { instructions: summaryInstructions(sinceFreshStart(store.activePath(threadId))), session, signal: control.signal, fork: warm.forkOf(threadId) });
     if (!result.ok) return { ok: false, reason: result.reason, retry: result.busy === true && !control.signal.aborted };
     deps.book(target, result);
     // Applied only to the conversation as it was: on the same session, and with no turn begun since (but the one waiting).
@@ -174,7 +174,7 @@ export function createWarmSummaryHost(deps: WarmSummaryHostDeps) {
     },
     waiting: ({ threadId }) => { store.appendMessage(threadId, { role: "bot", kind: "activity", tool: { name: COMPACTION_STARTED_LINE, ok: true } }); },
     log: deps.log,
-  });
+  }, { fork: ({ instanceId, threadId }) => deps.instance(instanceId)?.adapter.cacheKeepWarm?.fork?.(threadId) });
 
   return {
     ...warm,

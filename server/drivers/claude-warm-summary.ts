@@ -6,6 +6,8 @@
 // conversation's tool list is the same before and after. The fork is a session of its own; the conversation moves to it
 // only when no turn started meanwhile, so a person who writes during a summary is not held up by it (the host may still
 // choose to wait for one when the turn would summarize anyway: server/warm-summary.ts).
+import { z } from "zod";
+
 import type { CacheWarmPingResult, IdleCompactResult } from "../contracts.ts";
 import { readCostHistory, type ClaudeCostSnapshot } from "./claude-cost-history.ts";
 import { forkUsage, type KeepWarmContract, runForkedPrompt, runKeepWarmPing } from "./claude-keepwarm.ts";
@@ -68,6 +70,14 @@ export function runWarmSummary(opts: {
   });
 }
 
+const savedForkSchema = z.object({
+  sessionId: z.string(),
+  contract: z.object({
+    args: z.array(z.string()), env: z.record(z.string(), z.string()), cwd: z.string(), system: z.string().nullable(),
+    mcpServers: z.record(z.string(), z.unknown()).nullable(), settings: z.record(z.string(), z.unknown()).nullable(),
+  }),
+});
+
 interface LiveSession { sessionId: string | null; turn: boolean; busy: boolean }
 
 /** The driver's `cacheKeepWarm` adapter (ping, hold, compact) over its own sessions, and the bookkeeping for a closed one. */
@@ -126,10 +136,11 @@ export function claudeForks(deps: {
         if (!live.turn) deps.armIdle(threadId);
         return true;
       },
-      compact: async (threadId: string, options: { instructions: string; session?: string; signal?: AbortSignal }): Promise<IdleCompactResult> => {
+      fork: (threadId: string): unknown => forkOf(threadId, deps.live(threadId)),
+      compact: async (threadId: string, options: { instructions: string; session?: string; signal?: AbortSignal; fork?: unknown }): Promise<IdleCompactResult> => {
         const live = deps.live(threadId);
         if (live?.busy) return { ok: false, reason: "a turn is running", busy: true };
-        const fork = forkOf(threadId, live);
+        const fork = forkOf(threadId, live) ?? savedForkSchema.safeParse(options.fork).data;
         if (!fork) return { ok: false, reason: "the conversation's Claude session has closed" };
         if (options.session !== undefined && fork.sessionId !== options.session) return { ok: false, reason: "the conversation moved to another session" };
         if (!deps.supports("--fork-session")) return { ok: false, reason: "this Claude Code is too old to fork a session; update Claude Code" };

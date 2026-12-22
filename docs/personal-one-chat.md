@@ -87,7 +87,10 @@ below.
   last turn, while the hour-long prompt cache of that turn still holds it. The "Summarize after" dropdown under the
   switch offers 5 to 50 minutes, saved as `restSummaryMinutes`, with 45 when unset. A new value also moves every
   waiting summary to its turn plus the new minutes, or 30 s from now when that time has passed. Pending summaries are saved in
-  `personal-rest-pending.json`, so a restart keeps them. A summary still waiting 55 minutes after the turn, for a busy
+  `personal-rest-pending.json`, so a restart keeps them. A stop also saves how each waiting chat's Claude process was
+  launched, credentials included, in `personal-rest-forks.enc`, sealed under a one-time key in `hook-tokens`
+  (`server/personal-rest-forks.ts`). The next start reads both and deletes them; without that launch, the summary
+  could not reach the chat's cache. A crash saves nothing, so its waiting summaries fail. A summary still waiting 55 minutes after the turn, for a busy
   bot or a restart, is dropped, because the cache may be gone. A new turn cancels it. A chat near the engine's own
   compaction point (`soon` or `ahead`) is still summarized at once. Off, upstream's 3-minute idle summary runs
   unchanged. While it is on, the keep-warm rows under Limits are hidden.
@@ -220,7 +223,8 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/host/browser.ts` | `devToolsUrlWhileWorking(port)` before the `cdp_url` relay in the live view's `devTools.url` |
 | `server/host/browser.ts` | `holdLimits: personalHoldLimits()` from `server/personal-browser-hold.ts` in the `BrowserLive` options: a hold whose last view dropped, such as a phone in the background, lasts until the 5-minute idle limit instead of 2 minutes |
 | `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient`; from `server/personal-onepassword-logins.ts`, the `loginRefs` field set in `load` and emptied in `clear`, `findLoginReference` in the `loginReference` method that `resolve` falls back to, the `loginRefs` branch at the top of `read`, and `loginRefs` in `markUsed` |
-| `server/host/warm-summary-host.ts` | `createRestWarmSummary(…)` in place of `createWarmSummary` |
+| `server/host/warm-summary-host.ts` | `createRestWarmSummary(…)` in place of `createWarmSummary`, its `fork` option, and `fork: warm.forkOf(threadId)` in the `compact` call |
+| `server/drivers/claude-warm-summary.ts`, `server/contracts.ts` | `cacheKeepWarm.fork`, and `compact`'s `fork` option, used when the thread has no process or parked launch of its own |
 | `server/host/warm-summary-host.ts` | `forgetContextReading` after `setHandedMessages` in `native` and after a fold that wrote a summary; `oneChatOn()` joins `askedByPerson` for the compaction row |
 | `server/index.ts` | `restWindowMs(…)` around the window in the keep-warm `windowMs` dep |
 | `server/index.ts` | `restRoutes` after `inboxMuteRoutes`, with the same owner test |

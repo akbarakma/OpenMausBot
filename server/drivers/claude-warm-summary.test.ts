@@ -183,6 +183,27 @@ describe("ClaudeDriver warm summary (fake CLI)", () => {
     expect(turnArgv[turnArgv.indexOf("--resume") + 1]).toBe(fork);
   });
 
+  it("summarizes after a restart from what the closed driver's fork said, and not from anything else", async () => {
+    await instance.adapter.sendTurn({ threadId: "t-restart", botId: "b1", text: "hi", model: "claude-sonnet-5", system: "You are Editor." });
+    await recorder.until((e) => e.type === "turn.completed");
+    const session = (recorder.events.find((e) => e.type === "session.started") as { sessionId: string }).sessionId;
+    const fork: unknown = JSON.parse(JSON.stringify(instance.adapter.cacheKeepWarm!.fork!("t-restart")));
+    await instance.dispose();
+    instance = await ClaudeDriver.create({
+      instanceId: "claude-warm-summary", displayName: "Claude", environment: {}, enabled: true,
+      config: { cli: FAKE_CLI, permissionMode: "acceptEdits" },
+    });
+    const compact = instance.adapter.cacheKeepWarm!.compact!;
+    const closed = { ok: false, reason: "the conversation's Claude session has closed" };
+    expect(await compact("t-restart", { instructions: "", session })).toEqual(closed);
+    expect(await compact("t-restart", { instructions: "", session, fork: { sessionId: session } })).toEqual(closed);
+    expect(await compact("t-restart", { instructions: "", session: "another", fork })).toEqual({ ok: false, reason: "the conversation moved to another session" });
+    expect(await compact("t-restart", { instructions: "", session, fork })).toMatchObject({ ok: true, sessionBefore: session });
+    const dump = JSON.parse(readFileSync(join(scratch, "compact.json"), "utf8"));
+    expect(dump.systemPrompt).toBe("You are Editor.");
+    expect(dump.argv[dump.argv.indexOf("--resume") + 1]).toBe(session);
+  });
+
   it("refuses while a turn runs, and for a session the conversation left", async () => {
     await instance.adapter.sendTurn({ threadId: "t-busy", text: "hi", model: "claude-sonnet-5" });
     expect(await instance.adapter.cacheKeepWarm!.compact!("t-busy", { instructions: "" })).toEqual({ ok: false, reason: "a turn is running", busy: true });

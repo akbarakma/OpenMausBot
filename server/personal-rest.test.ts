@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -40,7 +40,7 @@ function clock() {
   };
 }
 
-function setup(options: { minutes?: () => number; on?: boolean; plan?: WarmSummaryPlan | null; busyUntil?: number; time?: ReturnType<typeof clock>; dataDir?: string } = {}) {
+function setup(options: { minutes?: () => number; on?: boolean; plan?: WarmSummaryPlan | null; busyUntil?: number; time?: ReturnType<typeof clock>; dataDir?: string; fork?: () => unknown } = {}) {
   const time = options.time ?? clock();
   const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), "omb-rest-"));
   const runs: number[] = [];
@@ -51,7 +51,7 @@ function setup(options: { minutes?: () => number; on?: boolean; plan?: WarmSumma
     plan: () => options.plan === undefined ? { way: "native", soon: false } : options.plan,
     hold: () => options.busyUntil !== undefined && time.now() < options.busyUntil ? { reason: "the bot is busy", retry: true } : null,
     run: async () => { runs.push(time.now()); return { ok: true }; },
-  }, { on: () => on, dataDir, ...(options.minutes ? { minutes: options.minutes } : {}) });
+  }, { on: () => on, dataDir, fork: options.fork, ...(options.minutes ? { minutes: options.minutes } : {}) });
   return { time, warm, runs, dataDir, setOn: (value: boolean) => { on = value; } };
 }
 
@@ -85,6 +85,27 @@ describe("Summarize before the cache goes cold", () => {
     await second.time.advance(REST_GIVE_UP_MS);
     expect(first.runs).toEqual([]);
     expect(second.runs).toEqual([start + REST_SUMMARY_MS + WARM_SUMMARY_SOON_MS]);
+  });
+
+  it("hands a waiting chat's session over each restart, sealed on disk and only until the next start", async () => {
+    const fork = { sessionId: "s-1", contract: { env: { TOKEN: "hunter2-hunter2" } } };
+    const files = (dir: string) => readdirSync(dir, { recursive: true }).map(String).filter((name) => name.includes("rest-forks"));
+    const first = setup({ fork: () => fork });
+    first.warm.turnCompleted(target, { ok: true, contextTokens: 150_000 });
+    expect(files(first.dataDir)).toEqual([]);
+    first.warm.dispose();
+    expect(files(first.dataDir)).toHaveLength(2);
+    expect(readFileSync(join(first.dataDir, "personal-rest-forks.enc"), "latin1")).not.toContain("hunter2");
+
+    const second = setup({ time: first.time, dataDir: first.dataDir });
+    expect(files(first.dataDir)).toEqual([]);
+    expect(second.warm.forkOf(target.threadId)).toEqual(fork);
+    second.warm.dispose();
+    const third = setup({ time: first.time, dataDir: first.dataDir });
+    expect(third.warm.forkOf(target.threadId)).toEqual(fork);
+    third.warm.turnStarted(target.threadId);
+    third.warm.dispose();
+    expect(files(first.dataDir)).toEqual([]);
   });
 
   it("drops a pending summary whose cache went cold during a restart", async () => {

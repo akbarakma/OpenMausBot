@@ -335,7 +335,10 @@ export interface ProviderAdapter {
   cacheKeepWarm?: {
     ping(threadId: ThreadId, options?: { signal?: AbortSignal }): Promise<CacheWarmPingResult>;
     hold(threadId: ThreadId, until: number | null): boolean;
-    compact?(threadId: ThreadId, options: { instructions: string; session?: string; signal?: AbortSignal }): Promise<IdleCompactResult>;
+    /** `fork`: what `fork()` answered before a restart, for a thread whose process the restart closed. */
+    compact?(threadId: ThreadId, options: { instructions: string; session?: string; signal?: AbortSignal; fork?: unknown }): Promise<IdleCompactResult>;
+    /** What `compact` needs once the thread's process is gone, as JSON data; it holds the turn's credentials. */
+    fork?(threadId: ThreadId): unknown;
   };
   /** Starting a thread's engine before its first message, so that message finds it running. `start` launches the process
    * exactly as a turn with this input would and sends it nothing; it resolves true once the process is launched. The next

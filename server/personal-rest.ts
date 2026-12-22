@@ -6,9 +6,10 @@ import { z } from "zod";
 import { writeFileAtomic } from "./atomic.ts";
 import { DATA_DIR } from "./config.ts";
 import { oneChatOn, PERSONAL_SETTINGS_FILE } from "./one-chat.ts";
+import { saveForks, takeForks } from "./personal-rest-forks.ts";
 import type { RequestAuth } from "./request-auth.ts";
 import { PASS, type RouteHandler } from "./routes/table.ts";
-import { createWarmSummary, type WarmSummaryDeps } from "./warm-summary.ts";
+import { createWarmSummary, type WarmSummaryDeps, type WarmSummaryTarget } from "./warm-summary.ts";
 
 // "Summarize before the cache goes cold": keep-warm sends no pings, and a long chat nobody came back to is summarized
 // a chosen number of minutes after its last turn (45 by default), while the hour-long prompt cache of that turn still holds it.
@@ -100,11 +101,14 @@ function loadPending(path: string): Saved[] {
  * Upstream's warm summary, with its idle summary moved while the switch is on: a conversation near the engine's own
  * compaction point is still summarized at once (`soon` or `ahead`), and any other long one the chosen minutes after its
  * last turn. Pending summaries are saved to the data folder, so a restart keeps them. Off, it is upstream's unchanged.
+ * `fork`: what the engine needs to summarize the chat once a restart has closed its process.
  */
-export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () => boolean; minutes?: () => number; dataDir?: string } = {}) {
+export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () => boolean; minutes?: () => number; dataDir?: string; fork?: (target: WarmSummaryTarget) => unknown } = {}) {
   const on = options.on ?? restOn;
   const delayMs = () => (options.minutes ?? restMinutes)() * 60_000;
-  const path = join(options.dataDir ?? DATA_DIR, PENDING_FILE);
+  const dataDir = options.dataDir ?? DATA_DIR;
+  const path = join(dataDir, PENDING_FILE);
+  const forks = takeForks(dataDir);
   const pending = new Map<string, { saved: Saved; timer: { cancel(): void } }>();
   const forcedTurnEnd = new Map<string, number>();
   let forcing: string | null = null;
@@ -117,6 +121,7 @@ export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () 
   };
   const cancel = (threadId: string) => {
     forcedTurnEnd.delete(threadId);
+    forks.delete(threadId);
     const p = pending.get(threadId);
     if (!p) return;
     p.timer.cancel();
@@ -149,6 +154,7 @@ export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () 
       cancel(target.threadId);
       if (!on() || !upstream || upstream.way !== "native" || upstream.soon || upstream.ahead) return upstream;
       arm({ target, contextTokens, turnEndedAt: deps.now() }, delayMs());
+      forks.set(target.threadId, options.fork?.(target));
       return null;
     },
     hold: (target) => {
@@ -167,6 +173,7 @@ export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () 
   if (restored.length > 0) persist();
   return {
     ...warm,
+    forkOf: (threadId: string): unknown => forks.get(threadId),
     /** The minutes changed: each waiting summary moves to its last turn plus the new minutes. */
     retime(): void {
       const waiting = [...pending.values()];
@@ -185,6 +192,11 @@ export function createRestWarmSummary(deps: WarmSummaryDeps, options: { on?: () 
     },
     dispose(): void {
       for (const p of pending.values()) p.timer.cancel();
+      try {
+        saveForks(dataDir, new Map([...forks].filter(([threadId, fork]) => fork && pending.has(threadId))));
+      } catch (error) {
+        deps.log?.(`rest summary: a waiting chat's session could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+      }
       warm.dispose();
     },
   };
