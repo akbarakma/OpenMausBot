@@ -169,30 +169,22 @@ is written under `release/personal-ui-verification/`.
 After installing, open Personal and confirm the change on screen. A bundle that
 contains the change proves nothing if the window shows another UI.
 
-## Upstream releases
+## Upstream commits
 
 bb-1 runs this fork's server package, built from the same commit as
 Personal, so the UI and the server always match. Nothing updates by itself.
-When Akbar says "check upstream", the `upstream-release` skill in
-`.claude/skills/` checks the new tag, merges it on a go, and installs both.
-In short:
+The fork takes single upstream commits and never merges a tag. When Akbar says
+"check upstream", the `upstream-release` skill in `.claude/skills/` reports the
+commits worth taking, picks them on a go, and installs both.
 
-1. Merge the upstream tag, not upstream `main`:
-   `git fetch upstream --tags && git merge <tag>`.
-2. Resolve conflicts. The window hook in upstream code is in
-   `electron/main.mjs`: the `personalWindowUi` call in `createWindow`, and the
-   remote branch that waits for it before loading the server's origin. Keep
-   every `personalClient` line listed in "No local server". For UI
-   conflicts, read "Sidebar changes" below and
-   [`personal-bot-panel.md`](personal-bot-panel.md).
-3. Run the checks above.
-4. Build the server with `corepack pnpm package:personal-server` and install
-   it on bb-1 with the skill's steps.
-5. Install Personal with `corepack pnpm package:personal --install`.
+A pick that touches `electron/main.mjs` keeps the fork's window hook: the
+`personalWindowUi` call in `createWindow`, and the remote branch that waits for
+it before loading the server's origin. Keep every `personalClient` line listed
+in "No local server".
 
-Between steps 4 and 5, Personal shows the old UI against the new server. Most
-screens keep working, but a new feature can fail until you rebuild. During that
-gap the update row offers **Reload for** the new version. A reload loads the
+Between the bb-1 install and the Personal install, Personal shows the old UI
+against the new server. Most screens keep working, but a new feature can fail
+until you rebuild. During that gap the update row offers **Reload for** the new version. A reload loads the
 same bundle, so rebuild Personal instead.
 
 Personal never updates itself, so a release cannot overwrite the fork.

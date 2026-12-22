@@ -12,7 +12,7 @@ Before starting Personal development or packaging, read
 - bb-1 runs this fork's server package. Build it with `corepack pnpm package:personal-server` and install it with the steps in the `upstream-release` skill. Nothing updates by itself: Akbar asks for each update.
 - Do not change bb-1's other services: the Gmail relay and its tunnel, the watch timers and `otp-cleaner`.
 - When Akbar corrects work done under a skill in `.claude/skills/`, or you find your own miss, add the step that would have caught it to that skill in the same run. Commit only that file, and say so in your report. This edit needs no go.
-- Put a server change in a new file and call it from upstream's file in one line. Every such line is listed in [`docs/personal-one-chat.md`](docs/personal-one-chat.md); read that doc before changing the server or merging a tag that touches a file it lists.
+- Put a server change in a new file and call it from upstream's file in one line. Every such line is listed in [`docs/personal-one-chat.md`](docs/personal-one-chat.md); read that doc before changing the server or picking an upstream commit that touches a file it lists.
 - Keep each server change behind the one-chat setting (`oneChatOn()` in `server/one-chat.ts`), so upstream's tests pass with it off.
 - A change to saved data only adds fields. An official package must still read the data folder.
 - Preserve the server's existing API contracts and authentication.
@@ -28,13 +28,13 @@ Before starting Personal development or packaging, read
 - Installed Personal shows its bundled UI; bb-1 answers only API, stream, upload and WebSocket requests.
 - Build and install Personal with `corepack pnpm package:personal --install`; use `dev:personal` while editing.
 - Before reporting a UI change as installed, confirm the running Personal window shows it, not only that the bundle contains it.
-- Merge upstream release tags, not upstream `main`, so the fork's UI and server stay on one released version.
-- Before merging a tag that touches `src/components/bot-panel/` or another file listed in [`docs/personal-bot-panel.md`](docs/personal-bot-panel.md), read that doc.
-- Before merging a tag that touches a file listed in [`docs/personal-sidebar.md`](docs/personal-sidebar.md), read that doc.
+- Take single upstream commits with the `upstream-release` skill. Never merge an upstream tag or upstream `main`.
+- Before picking an upstream commit that touches `src/components/bot-panel/` or another file listed in [`docs/personal-bot-panel.md`](docs/personal-bot-panel.md), read that doc.
+- Before picking an upstream commit that touches a file listed in [`docs/personal-sidebar.md`](docs/personal-sidebar.md), read that doc.
 - Test a Personal UI change with only the test files named after the changed files, for example `corepack pnpm exec vitest run WorkingRing ChatView.controls`, plus `typecheck` and `lint`. This takes seconds.
-- `corepack pnpm test` runs the whole kept suite in a few minutes. Run it after an upstream merge or a change across several areas, not for a small UI change. Do not use `vitest related`: it follows imports and pulls in most of the suite.
+- `corepack pnpm test` runs the whole kept suite in a few minutes. Run it after upstream picks or a change across several areas, not for a small UI change. Do not use `vitest related`: it follows imports and pulls in most of the suite.
 - The suite is green on `main`, so a failing test is yours to settle in the same run. Fix the code when it broke. When the fork changed the behaviour on purpose, update the test, or delete it when nothing is left to check. Name each test you updated or deleted in your report.
-- Keep the suite small: this fork holds only tests for code it changed, plus login, secrets, saved data and wording. Upstream's CI tests the rest. Delete a test that always skips on mb-0. To bring one back, run `git checkout <upstream tag main is on> -- <file>`.
+- Keep the suite small: this fork holds only tests for code it changed, plus login, secrets, saved data and wording. Upstream's CI tests the rest. Delete a test that always skips on mb-0. To bring one back, run `git checkout v0.1.171 -- <file>`.
 - Show a UI change to Akbar in `dev:personal` and wait for his OK before `package:personal --install`.
 - Change UI text in `src/locales/en.json` only. This fork ships English only, so leave the other locale files and `source-hashes.json` as they are, even when their translation goes stale. Skip `generate-locale.mjs` and `pnpm i18n:check`.
 
