@@ -59,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
 });
 
 const render = (avatars: Array<Partial<MausAvatarProps> & { ref?: React.Ref<MausAvatarHandle> }>) =>
@@ -148,6 +149,7 @@ describe("CursorAvatar on the shared clock", () => {
   });
 
   it("lets an unread mascot play its notice, eases it to rest, then draws nothing while the news waits", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.1);
     function Row({ unread }: { unread: boolean }) {
       return createElement(MausAvatar, { color: "green", state: unread ? "notifying" : "idle", size: 42, animated: useUnreadNotice(unread) });
     }

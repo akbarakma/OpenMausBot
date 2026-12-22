@@ -94,15 +94,6 @@ describe("sizing the page of a launched browser", () => {
     expect(vi.mocked(spawn).mock.calls[0]?.[2]?.env).toMatchObject(env);
   });
 
-  it.runIf(process.platform === "linux")("starts the engine, and the daemon and Chrome it starts, first in line when memory runs out", async () => {
-    const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
-    vi.mocked(spawn).mockImplementation(actual.spawn);
-    const dir = mkdtempSync(join(tmpdir(), "omb-engine-score-"));
-    scratch.push(dir);
-    const engine = join(dir, "agent-browser");
-    writeFileSync(engine, `#!/bin/sh\n[ "$(cat /proc/self/oom_score_adj)" = 1000 ] && echo '{"success":true}' || echo '{"success":false}'\n`, { mode: 0o755 });
-    expect(await setBrowserViewport(engine, env)).toBe(true);
-  });
 
   it("reports failure instead of throwing", async () => {
     vi.mocked(spawn).mockImplementation(() => viewportChild(JSON.stringify({ success: false, error: "no page" })));

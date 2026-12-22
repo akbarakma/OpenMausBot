@@ -62,6 +62,7 @@ export default defineConfig({
     // harness servers, which a laptop feels. CI sets its runner's count (scripts/ci-scope.mjs).
     fileParallelism: workers > 1,
     maxWorkers: workers,
+    execArgv: ["--no-experimental-webstorage"],
     // --shard splits the files by recorded CI seconds, not count
     sequence: { sequencer: DurationSequencer },
     // Known flakes in scripts/testing/ci-retry-list.json get two retries in
