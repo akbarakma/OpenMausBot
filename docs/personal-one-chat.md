@@ -132,6 +132,11 @@ below.
   and `password` is read when no field is named. Logins stay off the bot's list of secret names. A reference that
   a secret item of the same name also fits is refused. `server/personal-onepassword-logins.ts` holds this.
 
+- **Saved login first.** A bot's first `request_sign_in` for a site it holds a saved login for, in its own browser,
+  is refused with a pointer to `fill_login` (`server/personal-saved-login-first.ts`). The second one in the same
+  conversation within 30 minutes, or any after a `fill_login`, reaches the person, so a CAPTCHA, a passkey or a
+  payment still does. Upstream's own guard lets every ask with a `reason` through, and the bots always give one.
+
 - **Reactions from bots.** A bot gets the `react` tool (`server/drivers/personal-react-tool.ts`): it puts 👍 👎 ❤️ 😂
   🎉 👀 on the person's newest line, or on one of their last 10 lines whose text holds the `quote` it gives, stored as
   `{ emoji, by: <bot id>, name, at }`. A second call replaces it. `server/personal-bot-react.ts` checks the call; a
@@ -221,6 +226,7 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/skills.ts` | `stableSkillFile` around a manifest skill's path in `skillsSystemPrompt` |
 | `server/memory-upkeep.ts` | `topicsWithNotes` around `memoryTopicIndex` in the capture call's prompt |
 | `server/index.ts` | `dictationRoutes({ upgrades })` from `server/personal-dictation.ts`, after `restRoutes` |
+| `server/index.ts` | `savedLoginFirst`: `refusal` in `requestSignIn` before the card, `fillTried` in the `/api/internal/fill-login` route |
 | `server/routes/threads.ts` | `messageMediaCacheControl()` from `server/personal-media.ts` as the `cache-control` of the screen image route, the message file route except a media grant's, and an image from `GET /api/attachments/<name>` |
 | `server/routes/threads.ts` | `closeIfClientLeft(stream, res)` from `server/personal-media.ts` after the message file route's `close` listener |
 
