@@ -32,7 +32,9 @@ Before starting Personal development or packaging, read
 - Before merging a tag that touches `src/components/bot-panel/` or another file listed in [`docs/personal-bot-panel.md`](docs/personal-bot-panel.md), read that doc.
 - Before merging a tag that touches a file listed in [`docs/personal-sidebar.md`](docs/personal-sidebar.md), read that doc.
 - Test a Personal UI change with only the test files named after the changed files, for example `corepack pnpm exec vitest run WorkingRing ChatView.controls`, plus `typecheck` and `lint`. This takes seconds.
-- Do not run the full `vitest run` or `pnpm test` for a Personal UI change; the full suite takes about 30 minutes. Do not use `vitest related` either: it follows imports and pulls in hundreds of files.
+- `corepack pnpm test` runs the whole kept suite in a few minutes. Run it after an upstream merge or a change across several areas, not for a small UI change. Do not use `vitest related`: it follows imports and pulls in most of the suite.
+- The suite is green on `main`, so a failing test is yours to settle in the same run. Fix the code when it broke. When the fork changed the behaviour on purpose, update the test, or delete it when nothing is left to check. Name each test you updated or deleted in your report.
+- Keep the suite small: this fork holds only tests for code it changed, plus login, secrets, saved data and wording. Upstream's CI tests the rest. Delete a test that always skips on mb-0. To bring one back, run `git checkout <upstream tag main is on> -- <file>`.
 - Show a UI change to Akbar in `dev:personal` and wait for his OK before `package:personal --install`.
 - Change UI text in `src/locales/en.json` only. This fork ships English only, so leave the other locale files and `source-hashes.json` as they are, even when their translation goes stale. Skip `generate-locale.mjs` and `pnpm i18n:check`.
 
