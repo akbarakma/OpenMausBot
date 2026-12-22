@@ -17,6 +17,7 @@ import { browserRoot } from "./chrome/profile.ts";
 import { browserLanguage, browserTimeZone, languageList } from "./chrome/wrapper.ts";
 import { displayScreen } from "./display.ts";
 import type { Download } from "./cdp/downloads.ts";
+import { isScriptCall, runBrowserScript, withScriptTool } from "./script-tool.ts";
 import { BrowserService, type BrowserTarget } from "./service.ts";
 import { LiveV1 } from "./viewers/live-v1.ts";
 import { StreamV2, type StreamRequest } from "./viewers/stream-v2.ts";
@@ -223,6 +224,11 @@ export class RuntimeRouter {
   }
 
   async agentRpc(session: string, spec: BrowserSpawnSpec, method: "tools/list" | "tools/call", params: unknown, beforeDispatch?: () => void, ctx?: StepContext): Promise<unknown> {
+    // A script's steps come back through here one by one, each an ordinary call with this call's own gates, lane and
+    // answer; the script itself holds nothing, so a step never waits behind it.
+    if (method === "tools/call" && isScriptCall(params)) {
+      return runBrowserScript(params, { chrome: chromeTarget(session, spec) !== null, call: (name, args) => this.agentRpc(session, spec, "tools/call", { name, arguments: args }, beforeDispatch, ctx) });
+    }
     const refusal = method === "tools/call" ? this.#refusal?.(session, spec, params) : null;
     if (refusal) return { isError: true, content: [{ type: "text", text: refusal }] };
     const target = chromeTarget(session, spec);
@@ -241,7 +247,7 @@ export class RuntimeRouter {
       if (error instanceof ClaimRefused) return { isError: true, content: [{ type: "text", text: error.message }] };
       throw error;
     }
-    if (method !== "tools/call") return result;
+    if (method !== "tools/call") return withScriptTool(result, target !== null);
     const annotated = this.#annotate ? this.#annotate(spec, result) : result;
     return this.#afterCall ? this.#afterCall(session, spec, annotated) : annotated;
   }

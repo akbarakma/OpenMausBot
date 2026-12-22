@@ -124,3 +124,9 @@ Teams' display-name rule. Copyright 2025-2026 Vexa.ai Inc. and the Vexa
 contributors, used under the Apache License, Version 2.0
 (third_party/vexa/LICENSE). The adapted parts were rewritten in our own code;
 no Vexa file is included unmodified.
+
+Browser scripts (server/browser/script-tool.ts) run in psychoscript,
+Copyright (c) 2026 Anomaly, used under the MIT License
+(third_party/psychoscript/psychoscript-LICENSE.txt), which parses programs with
+acorn, Copyright (C) 2012-2022 by various contributors (see AUTHORS), used under the MIT License
+(third_party/psychoscript/acorn-LICENSE.txt).
