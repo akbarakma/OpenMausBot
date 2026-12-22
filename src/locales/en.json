@@ -11063,7 +11063,7 @@
   "settings.experimental.short": "Early features may change while we test them.",
   "settings.threadDisplay.short": "Show thread lists in the sidebar. Hiding them keeps your history.",
   "settings.pinnedCircles.short": "Show pinned bots as large avatars at the top of the sidebar.",
-  "settings.toolCalls.short": "Show each tool a bot runs in the chat. Errors always show.",
+  "settings.toolCalls.short": "Show each tool a bot runs in the chat, and when its context is compacted. Errors always show.",
   "webPanels.settings.short": "Keep a few web pages, like a local dashboard, one click away in the sidebar.",
   "webPanels.settings.addPage": "Add page",
   "webPanels.settings.empty": "No pinned pages yet.",

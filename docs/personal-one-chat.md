@@ -392,8 +392,9 @@ Inbox closes.
 - A compaction is one line across the chat with a rule on each side,
   "Context compacted", as T3 Code draws it. The engine's own compaction and
   OpenMausBot's summary draw the same line, with no hint, no summary and no
-  "New chat" offer. The
-  bot can still find older messages with `session_search`.
+  "New chat" offer. It shows only while Tool calls is on (`quietRow`); a
+  Fresh start divider always shows. The bot can still find older messages
+  with `session_search`.
 - The Context card shows no percent: one row with the bar and "116k / 1M".
   A tick on the bar marks `compactAt`, and hovering the bar says "Compacts on
   its own at 180k". The percent counted against the whole window, so a 1M bot
@@ -443,6 +444,7 @@ Inbox closes.
 | `src/App.tsx` | ⌘⇧N starts no thread; `WorkModal` in place of `ForkPanel`, which neither collapses the sidebar nor closes on a narrow window |
 | `src/components/bot-panel/PanelHome.tsx` | no `BotConversations` and no Start fresh row |
 | `src/components/DigestChip.tsx` | `CompactionChip` draws the "Context compacted" line |
+| `src/components/chat-bubble.ts`, `ChatView.tsx`, `GroupView.tsx` | `quietRow` hides the "Context compacted" line while Tool calls is off |
 | `src/components/bot-panel/ContextCard.tsx`, `src/components/ComposerContextMeter.tsx`, `src/lib/context-meter.ts` | no percent, the `compactAt` tick on `ContextBar`, and Compact now from half of `compactAt` |
 | `src/components/ContextWarning.tsx` | `useCompact`: Compact asks first |
 | `src/components/bot-panel/PanelHome.tsx`, `src/components/ModelPicker.tsx` | no Reasoning row; the Setup card's Model row (`row`) carries Thinking and the level (`reasoningElsewhere`) |
