@@ -1,13 +1,6 @@
 // Security: model text never turns an arbitrary local path into a browser request; transcript paths resolve through
 // attachmentImageUrl.
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -35,6 +28,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { serverErrorText } from "@/lib/server-error";
 import { CopyImageButton } from "./CopyImageButton";
+import { useDesktopCapabilities } from "./DesktopCapabilities";
 import { FilePreviewButton } from "./FilePreviewButton";
 import { chipNameAction, SaveIconButton, useHtmlPreview } from "./HtmlFilePreview";
 import { ImageLoading } from "./ImageLoading"; import { openLinkedFolder } from "./RevealOriginalMenu";
@@ -472,6 +466,7 @@ export function AttachmentPreviewDialog({
   const items = images?.length ? images : [image];
   const [index, setIndex] = useState(() => Math.min(Math.max(initialIndex, 0), items.length - 1));
   const current = items[index] ?? image;
+  const macInset = useDesktopCapabilities().capabilities.windowChrome === "mac-inset";
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   const [loadedSources, setLoadedSources] = useState<Set<string>>(() => new Set());
@@ -541,7 +536,7 @@ export function AttachmentPreviewDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+      className={cn("fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6", macInset && "pt-[52px] sm:pt-[52px]")}
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
       <div

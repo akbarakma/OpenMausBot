@@ -25,6 +25,7 @@ import {
   useLocalFileSave,
   wrappedImageIndex,
 } from "./AttachmentPreview";
+import { DesktopCapabilitiesProvider } from "./DesktopCapabilities";
 
 describe("attachment image navigation", () => {
   it("wraps previous and next navigation", () => {
@@ -300,6 +301,26 @@ describe("local Markdown image lifecycle", () => {
     )).toBe(
       "/api/threads/thread-one/messages/message-two/file?preview=1&ref=42",
     );
+  });
+});
+
+describe("image preview beside the window's own buttons", () => {
+  it.each([["darwin", true], ["win32", false]] as const)("on %s, starts below them: %s", (platform, below) => {
+    vi.stubGlobal("ogb", { platform });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => {
+        root.render(createElement(DesktopCapabilitiesProvider, null,
+          createElement(AttachmentPreviewDialog, { image: { src: "/api/files/shot.png", name: "shot.png" }, onClose: () => {} })));
+      });
+      const scrim = document.querySelector('[role="dialog"]')!.parentElement!;
+      expect(scrim.classList.contains("pt-[52px]")).toBe(below);
+      expect(scrim.classList.contains("sm:pt-[52px]")).toBe(below);
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
   });
 });
 

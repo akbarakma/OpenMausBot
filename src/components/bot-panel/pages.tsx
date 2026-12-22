@@ -427,6 +427,7 @@ function MemoryTextEditor({ bot, doc, mine, onDone }: {
 function MemoryFullWindow({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalDialog(dialogRef, onClose);
+  const macInset = useDesktopCapabilities().capabilities.windowChrome === "mac-inset";
   return createPortal(
     <div
       ref={dialogRef}
@@ -435,7 +436,7 @@ function MemoryFullWindow({ label, onClose, children }: { label: string; onClose
       aria-modal="true"
       aria-label={label}
       data-memory-full-window=""
-      className="fixed inset-0 z-[65] flex flex-col gap-3 bg-app p-4 outline-none"
+      className={cn("fixed inset-0 z-[65] flex flex-col gap-3 bg-app p-4 outline-none", macInset && "pt-[52px]")}
     >
       {children}
     </div>,
