@@ -750,7 +750,10 @@ export async function callTool(called: string, input: Json, context: ToolCallCon
     const movedNote = moved.length
       ? `\nTo stay within what loads each session, moved ${moved.length === 1 ? "1 older entry" : `${moved.length} older entries`} to your archive (session_search finds them):\n${shown.join("\n")}${more}`
       : "";
-    return { text: `Memory updated.${entry}${full}${movedNote}` };
+    const unstruck = typeof r.unstruck === "string"
+      ? `\nThe new value is saved, but the old entry in memory/archive.md changed before it could be struck through, so it still reads as current:\n${r.unstruck}\nSupersede it again with its current text.`
+      : "";
+    return { text: `Memory updated.${entry}${full}${movedNote}${unstruck}` };
   }
   if (name === "retry_thread") {
     const botId = String(args.bot_id ?? "").trim();
