@@ -207,5 +207,23 @@ answers. Stop only at step 4, for Akbar's OK.
    `corepack pnpm build:speech` first: `package:personal` otherwise copies
    the old helper out of the installed app.
 
+## Pick single commits
+
+When Akbar asks for upstream commits instead of a tag, report first, then on
+his go run Sync steps 4 to 9 with these changes:
+
+- **Before you propose a pick,** list what it needs that the fork lacks: each
+  `import` its diff adds that does not resolve on `main`, and each package it
+  adds to `package.json`. Name every new package, with its license, in the
+  proposal's Cost line.
+- **Take it** with `git cherry-pick -n <sha>` on a branch, one fork commit per
+  pick, so Akbar can drop one alone. End the body with
+  `Taken from upstream <sha>.`
+- **After each pick,** run the tests named after its files and
+  `scripts/testing/file-size-ratchet.test.ts`.
+- **After the bb-1 install,** use each new bot tool once through Test Bot 1 and
+  Test Bot 3. bb-1's Chrome lays pages out differently from mb-0's, so a
+  browser test that passes on mb-0 can still fail there.
+
 Never touch bb-1's other services: the Gmail relay and its tunnel, the
 watch timers and `otp-cleaner`.
