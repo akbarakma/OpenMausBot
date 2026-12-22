@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { agentBrowserIntegration, closeBrowserSession, prepareBrowserSessionState, resolveAgentBrowserBinary } from "../../server/browser-engine.ts";
 import { relayCommand } from "../../server/browser-relay.ts";
@@ -17,6 +17,7 @@ import { refusalFor } from "../../server/browser/egress/policy.ts";
 import { RuntimeRouter, type ChromeEngine } from "../../server/browser/engines.ts";
 import { SCRIPT_TOOL } from "../../server/browser/script-tool.ts";
 import { formScript, pagingScript, scriptFixtures, SINGLE_CALLS } from "../../server/browser/testing/script-pages.ts";
+import { ONE_CHAT_ENV } from "../../server/one-chat.ts";
 import { removeTempDir } from "../../server/testing/cleanup.ts";
 import { ensureUiBrowser, UI_TOOLS_DIR } from "./control-omb-ui.ts";
 
@@ -155,6 +156,23 @@ describe("a browser script on agent-browser and its Chrome", () => {
     expect(view).toMatch(/link "Reference 5" \[ref=e\d+\]/u);
     expect(view).not.toContain("StaticText");
     expect(Buffer.byteLength(view)).toBeLessThan(Buffer.byteLength(whole) / 2);
+  }, 120_000);
+
+  run("clicks a link that shows only its top edge at the bottom of the window", async () => {
+    vi.stubEnv(ONE_CHAT_ENV, "1");
+    try {
+      for (const [name, args] of [
+        [SCRIPT_TOOL, { script: `await page.click("text=Edge");` }],
+        ["agent_browser_click", { selector: "#edge" }],
+      ] as const) {
+        await call("agent_browser_open", { url: fx.url("/article") });
+        await call("agent_browser_eval", { script: `document.body.innerHTML = '<div style="height:3000px"><a id="edge" href="#hit" style="position:absolute;top:calc(100vh - 2px);height:22px">Edge</a></div>'; scrollTo(0, 0); 1` });
+        await call(name, args);
+        expect(textOf(await call("agent_browser_eval", { script: "location.hash" })), name).toContain("#hit");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, 120_000);
 
   run("pages through a table by a link's text, and an action returns once the page it opened has loaded", async () => {
