@@ -18,6 +18,7 @@ import { BROWSER_CONTROL_REFUSAL, type ProfileControl } from "./control.ts";
 import { BrowserControlInterrupted } from "./session-control.ts";
 import { errorResult, pageLabel, snapshotText, textResult, withParts, type ToolResult } from "./shape.ts";
 import type { Tab, TabRegistry } from "./tabs.ts";
+import { savePersonalBrowserScreenshot } from "../personal-browser-media.ts";
 import { targetOf, type ToolCall, type ToolInput } from "./tools.ts";
 
 export const DEFAULT_ACTION_MS = 15_000;
@@ -291,7 +292,8 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
         await tab.page.bringToFront();
         const shot = await context.paused(tab, () => tab.page.screenshot({ fullPage: call.input.fullPage === true, ...(target && !("x" in target) ? { target } : {}) }));
         const note = pictureNote(shot, target ? "element" : call.input.fullPage === true ? "page" : "viewport");
-        return { content: [{ type: "text", text: `Screenshot of ${pageLabel(describe(tab))}, ${note}` }, { type: "image", data: shot.data.toString("base64"), mimeType: "image/png" }] };
+        const saved = savePersonalBrowserScreenshot(() => context.saveScreenshot(shot.data, tab.page.url()));
+        return { content: [{ type: "text", text: `Screenshot of ${pageLabel(describe(tab))}, ${note}${saved ? `\nScreenshot saved at ${saved}` : ""}` }, { type: "image", data: shot.data.toString("base64"), mimeType: "image/png" }] };
       });
     }
     case "agent_browser_click": {

@@ -8,6 +8,7 @@ import { parseTopicHeader, readTopicHead, renderTopicIndex } from "./memory-topi
 import { indexMemoryFile, indexedMemoryFiles, recallMemory, removeMemoryFile, type MemoryHit, type SearchMode } from "./message-db.ts";
 import { redactSecretsInText } from "./redact.ts";
 
+import { workspaceMediaPrompt } from "./personal-browser-media.ts";
 import { DATA_DIR } from "./config.ts";
 
 export const WORKSPACES_DIR = join(DATA_DIR, "workspaces");
@@ -156,7 +157,7 @@ export function workspaceLocationsPrompt(botId: string, cwd: string | undefined,
     " Do not move old files, edit another active thread's work, or read another bot's private folders without authorization. These paths do not grant additional access." +
     " Chat links and inline images open only files in currentWorkingFolder and sharedBotFolder." +
     (opts.attachFile
-      ? " When you save a file or picture for the person somewhere else, also attach it with attach_file in the same turn so it opens from chat. For many files, attach the few that matter most, such as a preview."
+      ? " When you save a file or picture for the person somewhere else, also attach it with attach_file in the same turn so it opens from chat. For many files, attach the few that matter most, such as a preview." + workspaceMediaPrompt()
       : " Save a file or picture you want to show in chat there.");
 }
 

@@ -15,6 +15,7 @@ import {
   saveImage,
 } from "./attachments.ts";
 import { mimeFor, openFileSavedSince, openMessageFile, referencedPathIdentity, type OpenedMessageFile } from "./message-file.ts";
+import { openAllowedTurnFile } from "./personal-browser-media.ts";
 import type { Message } from "./store.ts";
 
 export type BotAttachment = NonNullable<Message["attachments"]>[number];
@@ -65,6 +66,8 @@ export interface SaveBotAttachmentInput {
   /** The conversation's inbox of files other bots passed it: a place the bot may also send from, read without
    * following any link (server/host/handoff-inbox.ts). */
   inbox?: InboxRead;
+  /** Exact canonical file paths captured by browser tools in this turn, allowed directly without opening their folder. */
+  allowedFiles?: ReadonlySet<string>;
 }
 
 let nameKey: Buffer | undefined;
@@ -103,13 +106,15 @@ async function sha256Of(file: OpenedMessageFile): Promise<string> {
 /** Only the roots' outside_workspace refusal falls through, so a missing or oversized file in the folder says exactly that.
  * Opened at the store's limit, not the preview one: the copy streams, and a person may send the same size. A path the
  * roots do not hold is tried in the conversation's inbox before anything else. */
-async function openSource(path: string, roots: readonly string[], savedThisTurn: SaveBotAttachmentInput["savedThisTurn"], inbox: InboxRead | undefined): Promise<OpenedMessageFile> {
+async function openSource(path: string, roots: readonly string[], savedThisTurn: SaveBotAttachmentInput["savedThisTurn"], inbox: InboxRead | undefined, allowedFiles?: ReadonlySet<string>): Promise<OpenedMessageFile> {
   try {
     return await openMessageFile(path, roots, FILE_MAX_BYTES);
   } catch (error) {
     const status = (error as { status?: unknown } | null)?.status, outside = (error as { code?: unknown } | null)?.code === "outside_workspace";
     const received = inbox && (outside || status === 404) ? await openInboxFile(path, inbox, FILE_MAX_BYTES) : null;
     if (received) return { ...received, mime: mimeFor(received.name) };
+    const allowed = allowedFiles?.size && (outside || status === 404) ? await openAllowedTurnFile(path, allowedFiles, FILE_MAX_BYTES) : null;
+    if (allowed) return allowed;
     if (!savedThisTurn || !outside) throw error;
     return openFileSavedSince(path, savedThisTurn, FILE_MAX_BYTES);
   }
@@ -144,7 +149,7 @@ export async function saveBotAttachment(input: SaveBotAttachmentInput): Promise<
   // A bot with a VM works in it: a relative path means its VM workspace first.
   const roots = input.guest ? [input.guest.host, ...input.roots] : input.roots;
   // A VM turn's tools never wrote to the host, so it gets roots only.
-  const file = await openSource(guestHost ?? requested, roots, input.guest ? undefined : input.savedThisTurn, guestHost ? undefined : input.inbox);
+  const file = await openSource(guestHost ?? requested, roots, input.guest ? undefined : input.savedThisTurn, guestHost ? undefined : input.inbox, guestHost ? undefined : input.allowedFiles);
   try {
     const mime = mimeFor(file.name);
     const name = displayNameFor(input.name, file.name);

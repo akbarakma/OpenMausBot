@@ -32,6 +32,7 @@ import { callPageTool, PAGE_TOOL_NAMES } from "./agents-pages-tools.ts";
 import { callShareTool, SHARE_TOOL_NAMES } from "./agents-share-tool.ts";
 import { callPersonTool, PERSON_TOOL_NAMES } from "./agents-person-tools.ts";
 import { callDevsTool, DEVS_TOOL_NAMES } from "./agents-devs-tools.ts";
+import { attachFileReplyText } from "../personal-browser-media.ts";
 import { BOT_REACT_TOOL, callBotReactTool } from "./personal-react-tool.ts";
 
 export interface ToolCallContext {
@@ -241,7 +242,7 @@ export async function callTool(called: string, input: Json, context: ToolCallCon
       body: JSON.stringify({ path: args.path, ...(typeof args.name === "string" ? { name: args.name } : {}) }),
     });
     if (!ok) return { text: String(body.error ?? "Could not attach that file."), isError: true };
-    return { text: `Attached ${String(body.name ?? "the file")} (${Number(body.bytes ?? 0)} bytes). It now appears in the chat with a preview.` };
+    return { text: attachFileReplyText(String(body.name ?? "the file"), Number(body.bytes ?? 0), body.parked === true) };
   }
   if (CARD_TOOL_NAMES.has(name)) return callCardTool(name, args, context);
   if (RESEARCH_TOOL_NAMES.has(name)) return callResearchTool(name, args, context);

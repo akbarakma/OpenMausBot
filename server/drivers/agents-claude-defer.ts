@@ -3,6 +3,7 @@
 // still makes the CLI connect the server before the first request (checked on 2.1.321). An older CLI ignores the mark
 // and loads every tool, and with tool search off every tool loads whatever the mark says.
 
+import { alwaysLoadPersonalTool } from "../personal-browser-media.ts";
 import { BOT_REACT_TOOL } from "./personal-react-tool.ts";
 
 /** The proxy's switch, set by the Claude driver: "1" marks every tool outside claudeAlwaysLoaded deferred. */
@@ -28,9 +29,9 @@ export const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
 export const claudeAlwaysLoaded = (chief: boolean): ReadonlySet<string> => chief ? CLAUDE_CHIEF_ALWAYS_LOADED_TOOL_NAMES : CLAUDE_ALWAYS_LOADED_TOOL_NAMES;
 
 /** `tools` with every tool outside the always-loaded set marked deferred. */
-export function withDeferMarks<Tool extends { name: string; _meta?: Record<string, unknown> }>(tools: readonly Tool[], chief = false): Tool[] {
+export function withDeferMarks<Tool extends { name: string; _meta?: Record<string, unknown> }>(tools: readonly Tool[], chief = false, oneChat = false): Tool[] {
   const loaded = claudeAlwaysLoaded(chief);
-  return tools.map((tool) => loaded.has(tool.name) || tool.name === BOT_REACT_TOOL
+  return tools.map((tool) => loaded.has(tool.name) || tool.name === BOT_REACT_TOOL || alwaysLoadPersonalTool(tool.name, oneChat)
     ? tool
     : { ...tool, _meta: { ...tool._meta, [ALWAYS_LOAD_META]: false } });
 }

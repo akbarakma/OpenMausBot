@@ -147,6 +147,18 @@ below.
   react, and write nothing, when it would only acknowledge. A turn that only reacted still marks the chat unread, and its
   notification reads "Reacted 👍 to “okay thanks”". Claude loads the tool up front, not behind its ToolSearch.
 
+- **Browser screenshots and attachments.** Upstream auto-posts an end-of-turn browser snapshot (`kind: "screen"`) after
+  polling the browser every 6 s, and auto-attaches every `fromTool` image returned by `agent_browser_screenshot` or
+  `Read` onto the reply. With one chat (`server/personal-browser-media.ts`), `browserCapture` stays out of
+  `screenPollers` (eliminating background polling, lane contention, end-of-turn stalls and automatic `kind: "screen"`
+  posts; the WebSocket live view is unchanged), and `fromTool` images are dropped so screenshots and `Read` inspections
+  stay private to the bot. `attach_file` loads up front in Claude (not behind ToolSearch), accepts exact screenshot paths
+  recorded from the current turn's `agent_browser_screenshot` / `agent_browser_snapshot` calls directly (without opening
+  `.agent-browser` or `DATA_DIR` broadly, and with Chrome's `agent_browser_screenshot` also saving to disk), and parks
+  its attachments onto the turn's single reply bubble via `landTurnFiles` instead of posting separate empty-text bubbles
+  above it (excluded from `generate_image`'s per-turn cap). The browser and workspace prompts note that
+  `agent_browser_screenshot` and `Read` images are private unless sent with `attach_file`.
+
 A hidden thread is a thread whose `routineRunId` starts with `work:`. Every
 client already hides a thread that has a `routineRunId`, and a person who
 writes in a routine's run thread reveals it; a `work:` thread stays hidden.
@@ -234,6 +246,12 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/index.ts` | `savedLoginFirst`: `refusal` in `requestSignIn` before the card, `fillTried` in the `/api/internal/fill-login` route |
 | `server/routes/threads.ts` | `messageMediaCacheControl()` from `server/personal-media.ts` as the `cache-control` of the screen image route, the message file route except a media grant's, and an image from `GET /api/attachments/<name>` |
 | `server/routes/threads.ts` | `closeIfClientLeft(stream, res)` from `server/personal-media.ts` after the message file route's `close` listener |
+| `server/index.ts` | from `server/personal-browser-media.ts`: `turnScreenshots` alongside `turnAttachmentsByTurn` (`endTurn` in `revokeInternalCapabilityGeneration`, `note` after `/api/internal/browser/mcp`, `allowed` in `saveTurnFile`), `generatedImageCount` in `imageTools`, `!dropToolImage(event)` on `assistant_image`, `!skipBrowserScreenPoller()` around `browserCapture`, `browserMediaPrompt()` in `browserPromptFor`, and `publishTurnAttachment` in `/api/internal/attach-file` |
+| `server/bot-attachment.ts` | `allowedFiles` option in `SaveBotAttachmentInput` and `openAllowedTurnFile` fallback in `openSource` |
+| `server/browser/dispatch.ts` | `savePersonalBrowserScreenshot` in `agent_browser_screenshot`, appending `Screenshot saved at <path>` |
+| `server/drivers/agents-claude-defer.ts`, `server/drivers/agents-mcp.ts` | `oneChat` flag to `withDeferMarks` and `alwaysLoadPersonalTool` so `attach_file` loads up front in Claude under one chat |
+| `server/drivers/agents-call.ts` | `attachFileReplyText` for `attach_file`'s parked reply wording |
+| `server/workspace.ts` | `workspaceMediaPrompt()` in `workspaceLocationsPrompt` when `attachFile` is on |
 
 `server/index.ts` and `server/store.ts` are at their size limit in
 `scripts/testing/file-size-ratchet.test.ts`, so each line above joins an
