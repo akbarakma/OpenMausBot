@@ -3,9 +3,9 @@
 // WebAssembly core it reads from beside itself, so it is never bundled: it is
 // required on first use, and only when a token exists.
 import type { LoginBots, LoginPlace, LoginSummary, OnePasswordItemRef, OnePasswordStatus, OnePasswordVault } from "../shared/logins.ts";
-import { loginSite, normalizeLoginHost } from "../shared/logins.ts";
+import { loginSite, loginUsableBy, normalizeLoginHost } from "../shared/logins.ts";
 import { cardFields, cardMainTitle, fillCardExpiry, readsCards } from "./personal-onepassword-cards.ts";
-import { findLoginReference, loginReference, type LoginReference, readsLoginReferences } from "./personal-onepassword-logins.ts";
+import { findLoginReference, itemAddresses, type ItemAddress, loginReference, type LoginReference, missMayReread, readsLoginReferences } from "./personal-onepassword-logins.ts";
 import { parseTotpKey } from "./totp.ts";
 import type { LinkedSecret } from "../shared/vault.ts";
 import type { LinkedItem, LinkedValue, VaultProvider } from "./vault/providers.ts";
@@ -340,7 +340,8 @@ export class OnePasswordLogins implements VaultProvider {
             const content = contents.get(item.id);
             if (content === null) unreadable.add(onePasswordItemKey(vault.id, item.id));
             if (!content) continue;
-            if (readsLoginReferences(item.category) && loginFields(content.fields).password) loginRefs.push(loginReference(vault, item));
+            const saved = readsLoginReferences(item.category) ? loginFields(content.fields) : null;
+            if (saved?.password) loginRefs.push(loginReference(vault, item, saved.username));
             const fields = secretValues(item.category, content);
             const main = mainTitle(item.category, content);
             if (fields.has("")) secrets.push({ id: `${ID_PREFIX}${vault.id}:${item.id}`, vaultId: vault.id, vault: vault.title, itemId: item.id, category: item.category,
@@ -394,12 +395,11 @@ export class OnePasswordLogins implements VaultProvider {
   }
 
   /** One more read when a fill found no candidate on the page, so a login added to a vault since the last load is found
-   * on the next fill instead of answered "No saved login"; at most once per STALE_MS, since a service account's
+   * on the next fill instead of answered "No saved login"; bounded by `missMayReread`, since a service account's
    * requests are limited by the day. */
   async refreshOnMiss(): Promise<void> {
     if (!this.token()) return;
-    const at = this.missRefreshedAt;
-    if (at !== null && this.now() - at < STALE_MS) return;
+    if (!missMayReread({ now: this.now(), missedAt: this.missRefreshedAt, readAt: this.refreshedAt, staleMs: STALE_MS })) return;
     await this.refresh();
     this.missRefreshedAt = this.now();
   }
@@ -475,6 +475,11 @@ export class OnePasswordLogins implements VaultProvider {
     if (!ref.field || (entry.main && same(entry.main, ref.field))) return { secret: listed };
     const field = entry.fields.find((one) => same(one, ref.field!));
     return field ? { secret: listed, field } : this.loginReference(ref);
+  }
+
+  /** Every item an `op://` reference reads for this bot, as it asks for it. */
+  addresses(botId: string): ItemAddress[] {
+    return this.token() ? itemAddresses(this.loginRefs, this.secrets, (item) => loginUsableBy(this.itemAccess(item), botId)) : [];
   }
 
   private loginReference(ref: { vault: string; item: string; field?: string }): { secret: LinkedSecret; field: string } | null {

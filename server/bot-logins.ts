@@ -7,6 +7,7 @@ import { receiveLoginHandoff, type ConnectionHandoffAnswer, type ConnectionHando
 import type { VaultReader, VaultStore } from "./vault-store.ts";
 import type { OnePasswordLogins } from "./onepassword.ts";
 import type { LoginRouteDeps } from "./routes/logins.ts";
+import { isOnePasswordAddress, loginAddressesPrompt, unreadAddressText } from "./personal-onepassword-logins.ts";
 import { savedSecretsPrompt } from "./system-prompt.ts";
 import { findLinkedSecret, linkedCandidates, linkedSecretNames, linkedSecrets, linkedSites, readLinkedSecret, type LinkedSecretUse, type VaultProvider } from "./vault/providers.ts";
 import type { BitwardenLogins } from "./host/bitwarden-vault.ts";
@@ -131,19 +132,28 @@ export class BotLogins {
   /** The Vault's sentence in the bot's prompt: the names it may ask for, and that 1Password references work while it may use any. */
   secretsPrompt(botId: string, reader: VaultReader): string {
     const references = this.providers.filter((provider) => provider.resolve && provider.items().some((item) => loginUsableBy(item, botId))).map((provider) => provider.id);
-    return savedSecretsPrompt(this.secretNamesFor(botId, reader), references);
+    return savedSecretsPrompt(this.secretNamesFor(botId, reader), references) + loginAddressesPrompt(this.onePassword.addresses(botId));
   }
 
   /** A secret a linked manager holds for the bot by this name, read from it now; its id is safe as a file name. */
   async linkedSecret(name: string, botId: string): Promise<{ id: string; name: string; value: string } | null> {
     await this.fresh();
-    const use = findLinkedSecret(this.providers, name, botId);
+    let use = findLinkedSecret(this.providers, name, botId);
+    if (!use && isOnePasswordAddress(name)) {
+      await this.onePassword.refreshOnMiss();
+      use = findLinkedSecret(this.providers, name, botId);
+    }
     if (!use) return null;
     const value = await readLinkedSecret(use);
     this.hold(value);
     const id = linkedItemId(use.secret.id, use.field);
     this.referenced.set(id, use);
     return { id, name: use.field ? `${use.secret.name} ${use.field}` : use.secret.name, value };
+  }
+
+  /** Why a 1Password address read nothing for this bot, and the addresses that do; null for any other label. */
+  unreadAddress(label: string, botId: string): string | null {
+    return isOnePasswordAddress(label) ? unreadAddressText(label, this.onePassword.status(), this.onePassword.addresses(botId)) : null;
   }
 
   /** The linked secret `linkedSecret` gave this id: who may use it, and its value read from the manager when asked. */

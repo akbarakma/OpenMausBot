@@ -132,8 +132,17 @@ below.
 - **1Password Login references.** Upstream fills a Login's password only into its website's sign-in page, so
   `op://<vault>/<Login>/password` opened a card that asked the person to paste a password already in 1Password.
   With one chat, a reference to a Login's `password` or `username` reads it, through the same bots as the item,
-  and `password` is read when no field is named. Logins stay off the bot's list of secret names. A reference that
-  a secret item of the same name also fits is refused. `server/personal-onepassword-logins.ts` holds this.
+  and `password` is read when no field is named. A reference that a secret item of the same name also fits is
+  refused. `server/personal-onepassword-logins.ts` holds this.
+
+- **1Password addresses never open a card.** Upstream answers an `op://` reference it cannot read with a card that
+  asks the person to type the password, although the reference says 1Password holds it. With one chat, the bot gets
+  an error with the reason and the address of every item it may use, and nothing is posted. `replace` is ignored for
+  a reference, because a card cannot change the item. Each bot's prompt lists its Logins by address, since upstream
+  names them by site and username only. An address holds the item's id when its title would not find it: two items
+  share the title, it has a `/` or `?`, or the 80-character label limit would cut it. Before a miss is answered,
+  1Password is read once more unless it was read in the last minute (upstream: 10 minutes after the last miss). A
+  secret with a plain name still opens a card.
 
 - **Saved login first.** A bot's first `request_sign_in` for a site it holds a saved login for, in its own browser,
   is refused with a pointer to `fill_login` (`server/personal-saved-login-first.ts`). The second one in the same
@@ -234,7 +243,9 @@ exchange route. The rows' words are `server.oneChat.*` in `en.json`,
 | `server/browser-runtime.ts` | `scrollToTarget` from `server/personal-browser-scroll.ts` before the `StepCall` in `agentRequest`: agent-browser clicks an element found by CSS or text outside the window when it shows only in part, and answers success |
 | `server/host/browser.ts` | `devToolsUrlWhileWorking(port)` before the `cdp_url` relay in the live view's `devTools.url` |
 | `server/host/browser.ts` | `holdLimits: personalHoldLimits()` from `server/personal-browser-hold.ts` in the `BrowserLive` options: a hold whose last view dropped, such as a phone in the background, lasts until the 5-minute idle limit instead of 2 minutes |
-| `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient`; from `server/personal-onepassword-logins.ts`, the `loginRefs` field set in `load` and emptied in `clear`, `findLoginReference` in the `loginReference` method that `resolve` falls back to, the `loginRefs` branch at the top of `read`, and `loginRefs` in `markUsed` |
+| `server/onepassword.ts` | `readsCards` from `server/personal-onepassword-cards.ts` in the `wanted` filter of `load`, `cardFields` and `cardMainTitle` at the top of `secretValues` and `mainTitle`, and `fillCardExpiry` before `contents` returns in `sdkOnePasswordClient`; from `server/personal-onepassword-logins.ts`, the `loginRefs` field set in `load` and emptied in `clear`, `findLoginReference` in the `loginReference` method that `resolve` falls back to, the `loginRefs` branch at the top of `read`, `loginRefs` in `markUsed`, `itemAddresses` as the `addresses` method, and `missMayReread` at the top of `refreshOnMiss` |
+| `server/bot-logins.ts` | from `server/personal-onepassword-logins.ts`: `loginAddressesPrompt` at the end of `secretsPrompt`, the second lookup after `refreshOnMiss` in `linkedSecret`, and the `unreadAddress` method |
+| `server/host/secret-cards.ts` | `unreadAddress` in `requestCustomSecret` before the card is posted, and `!isOnePasswordAddress(label)` on `replace` in `customRequest` |
 | `server/host/warm-summary-host.ts` | `createRestWarmSummary(…)` in place of `createWarmSummary`, its `fork` option, and `fork: warm.forkOf(threadId)` in the `compact` call |
 | `server/drivers/claude-warm-summary.ts`, `server/contracts.ts` | `cacheKeepWarm.fork`, and `compact`'s `fork` option, used when the thread has no process or parked launch of its own |
 | `server/host/warm-summary-host.ts` | `forgetContextReading` after `setHandedMessages` in `native` and after a fold that wrote a summary; `oneChatOn()` joins `askedByPerson` for the compaction row |

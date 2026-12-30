@@ -35,6 +35,7 @@ import {
   type PhoneSecretSubmissionRegistry,
 } from "../phone-secret.ts";
 import type { BotLogins } from "../bot-logins.ts";
+import { isOnePasswordAddress } from "../personal-onepassword-logins.ts";
 import type { VaultReader, VaultStore } from "../vault-store.ts";
 import { loginUsableBy } from "../../shared/logins.ts";
 import { vaultNameKey, type VaultChoice } from "../../shared/vault.ts";
@@ -49,7 +50,7 @@ export { phoneSecretEnvelopeSchema };
 export interface SecretCardsDeps {
   store: Pick<Store, "activePath" | "appendMessage" | "patchMessage" | "messagesFor" | "botByThread" | "groupByThread" | "onChange">;
   cfg: AppConfig;
-  botLogins: Pick<BotLogins, "credentialConfig" | "linkedSecret"> & Partial<Pick<BotLogins, "linkedSecrets">>;
+  botLogins: Pick<BotLogins, "credentialConfig" | "linkedSecret"> & Partial<Pick<BotLogins, "linkedSecrets" | "unreadAddress">>;
   /** Where a custom card's value is saved, and found again the next time the same bot asks for it by name. */
   vaultStore: Pick<VaultStore, "saveSecret" | "usableSecret" | "markUsed" | "listSecrets" | "secret" | "updateSecret" | "grantMcpKeys">;
   /** Whose saved secrets a turn in this conversation reaches: the team's, and on a Team Cloud the person's own whose
@@ -165,7 +166,7 @@ function customRequest(body: Record<string, unknown>): { label: string; reason: 
   if (!SECRET_DELIVERIES.includes(body.delivery as SecretDelivery)) {
     return { error: "request_credential needs delivery: ref for OpenMausBot's own tools such as mcp_server, or file for your own commands." };
   }
-  return { label, reason, placeholder: text(body.placeholder, CUSTOM_SECRET_LABEL_MAX), delivery: body.delivery as SecretDelivery, replace: body.replace === true };
+  return { label, reason, placeholder: text(body.placeholder, CUSTOM_SECRET_LABEL_MAX), delivery: body.delivery as SecretDelivery, replace: body.replace === true && !isOnePasswordAddress(label) };
 }
 
 export function createSecretCards(deps: SecretCardsDeps) {
@@ -652,6 +653,8 @@ export function createSecretCards(deps: SecretCardsDeps) {
         return { status: 500, body: userError("serverError.secret.notKeptSafely") };
       }
     }
+    const unread = botLogins.unreadAddress?.(asked.label, from.id);
+    if (unread) return { status: 404, body: { error: unread } };
     const path = store.activePath(threadId);
     const language = deps.threadLanguage?.(threadId);
     const savedAsRef = asked.delivery === "file" && !asked.replace && vaultStore.usableSecret(asked.label, from.id, "ref", reader) !== null;
