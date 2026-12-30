@@ -99,13 +99,18 @@ export class BotLogins {
   async candidates(botId: string, pageHost: string): Promise<FillCandidate[]> {
     await this.fresh();
     const bots = this.cardBots(botId);
-    return [
+    const collect = () => [
       ...this.store.usableFor(pageHost, bots).map((login): FillCandidate => ({
         id: login.id, site: login.site, hosts: login.hosts, exactHost: login.exactHost, username: login.username, source: login.source,
         secrets: async () => ({ password: login.password, totp: login.totp ?? null }),
       })),
       ...this.providers.flatMap((provider) => linkedCandidates(provider, pageHost, bots)),
     ];
+    const found = collect();
+    if (found.length) return found;
+    // A login added to a manager since its last read is missing from the lists just walked: ask each for one more.
+    for (const provider of this.providers) await provider.refreshOnMiss?.();
+    return collect();
   }
 
   markUsed(id: string): void {

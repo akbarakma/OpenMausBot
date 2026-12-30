@@ -27,6 +27,9 @@ export interface VaultProvider {
   /** The secret a reference in the manager's own form names (1Password's `op://…`, Bitwarden's `bw://…`) and the field it
    * reads; the secret may be one the list does not show by name. */
   resolve?(reference: string): { secret: LinkedSecret; field?: string } | null;
+  /** One more read when a fill found no candidate on the page, so a login added to the manager since its last load is
+   * found on the next fill; each provider bounds how often this may read again. */
+  refreshOnMiss?(): Promise<void>;
 }
 
 function logins(provider: VaultProvider, bots: string | readonly string[]): LoginSummary[] {
