@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -18,6 +18,9 @@ const dashboard: FakeItem = { id: "d1", title: "Nordlabs Dashboard", urls: ["htt
 const RIGHT = "op://Bot Agent/Nordlabs Dashboard/password";
 const WRONG = "op://Bot Agent/Nord Labs Dashboard/password";
 
+const folders: string[] = [];
+afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
+
 function world(items: FakeItem[], options: { itemGrants?: Record<string, string[]>; fail?: () => Error | null } = {}) {
   const clock = { now: 0 };
   const { sdk, calls } = fakeOnePasswordSdk({ token: TOKEN, vaults: { v1: { title: "Bot Agent", items } }, ...(options.fail ? { fail: options.fail } : {}) });
@@ -25,6 +28,7 @@ function world(items: FakeItem[], options: { itemGrants?: Record<string, string[
     token: () => TOKEN, itemGrants: () => options.itemGrants ?? {}, now: () => clock.now, connect: (token) => sdkOnePasswordClient(sdk, token, "test"),
   });
   const dataDir = mkdtempSync(join(tmpdir(), "omb-op-address-"));
+  folders.push(dataDir);
   const vaultStore = new VaultStore({ dataDir });
   const logins = new BotLogins(vaultStore, onePassword);
   const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }));
